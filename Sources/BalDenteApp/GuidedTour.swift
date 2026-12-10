@@ -37,22 +37,22 @@ enum GuidedTour {
                         ? "Open a zone with its sliders button and add your current network or a saved place. Home's limit applies once BalDente recognises home."
                         : "Open a zone with its sliders button and add a network or saved place. Allow Location first: macOS hides Wi-Fi names without it.",
                      action: homeAction(model)),
-            TourStep(page: .charging, anchor: "Ready by", icon: "alarm.fill", tint: .orange, title: "Be full before you leave",
+            TourStep(page: .schedules, anchor: "Ready by", icon: "alarm.fill", tint: .orange, title: "Be full before you leave",
                      text: "Pick the days, the time you leave and how full you want to be. BalDente also learns when you usually unplug and can suggest this for you."),
-            TourStep(page: .charging, anchor: "Calendar Ready by", icon: "calendar.badge.clock", tint: .teal, title: "Or follow your calendar",
+            TourStep(page: .schedules, anchor: "Calendar Ready by", icon: "calendar.badge.clock", tint: .teal, title: "Or follow your calendar",
                      text: calendarBlocked
                         ? "This can make you full a set time before your next timed event, but calendar access is off. Allow BalDente in System Settings > Privacy & Security > Calendars to use it."
                         : "Turn this on to be full a set time before your next timed event. Only the start time is read."),
             TourStep(page: .charging, anchor: "Heat Protection", icon: "thermometer.high", tint: .red, title: "Heat Protection",
                      text: "Heat ages a battery even faster than a high charge. Charging pauses above \(model.status?.state.heatLimit ?? HeatLimit.defaultLimit) °C and resumes 3 degrees cooler."),
-            TourStep(page: .icon, anchor: "Menu bar preview", icon: "macwindow.on.rectangle", tint: .indigo, title: "The menu bar icon",
+            TourStep(page: .menuBar, anchor: "Menu bar preview", icon: "macwindow.on.rectangle", tint: .indigo, title: "The menu bar icon",
                      text: "This is your menu bar icon. It animates only while macOS says the battery is charging; sitting still at your limit is the limit working. Click it for a panel with zone pins, Top Up and your Wi-Fi, Bluetooth and sound; scroll it for more.",
                      action: model.statusController == nil ? nil : TourAction(label: "Open the panel", icon: "menubar.arrow.down.rectangle") {
                          model.statusController?.togglePanel()
                      }),
             TourStep(page: .overview, anchor: "Recent changes", icon: "list.bullet.rectangle", tint: .mint, title: "Nothing happens behind your back",
                      text: "Every time the limit changes you get a notification with the reason, and it's listed here."),
-            TourStep(page: .general, anchor: "Notifications", icon: "bell.badge.fill", tint: .red, title: "You decide what's noisy",
+            TourStep(page: .settings, anchor: "Notifications", icon: "bell.badge.fill", tint: .red, title: "You decide what's noisy",
                      text: "Mute any kind of notification here. Replay this tour any time from Help → BalDente Tutorial."),
         ]
     }
@@ -155,21 +155,23 @@ struct TourOverlay: View {
             }
             Text(step.text).font(.callout).fixedSize(horizontal: false, vertical: true)
             if let a = step.action {
-                Button { a.run() } label: { Label(a.label, systemImage: a.icon) }.buttonStyle(.glass).tint(step.tint)
+                Button { a.run() } label: { Label(a.label, systemImage: a.icon) }.buttonStyle(.liquid).tint(step.tint)
             }
-            HStack(spacing: 8) {
-                Button("End tour") { model.endTour() }.buttonStyle(.plain).foregroundStyle(.secondary).keyboardShortcut(.cancelAction)
-                Spacer()
-                if i > 0 { Button("Back") { model.tourGo(i - 1) }.buttonStyle(.glass) }
-                Button { i == count - 1 ? model.endTour() : model.tourGo(i + 1) } label: {
-                    Text(i == count - 1 ? "Done" : "Next").fontWeight(.semibold).padding(.horizontal, 6)
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button("End tour") { model.endTour() }.buttonStyle(.plain).foregroundStyle(.secondary).keyboardShortcut(.cancelAction)
+                    Spacer()
+                    if i > 0 { Button("Back") { model.tourGo(i - 1) }.buttonStyle(.liquid) }
+                    Button { i == count - 1 ? model.endTour() : model.tourGo(i + 1) } label: {
+                        Text(i == count - 1 ? "Done" : "Next").fontWeight(.semibold).padding(.horizontal, 6)
+                    }
+                    .buttonStyle(.liquidProminent).tint(step.tint).keyboardShortcut(.defaultAction)
                 }
-                .buttonStyle(.glassProminent).tint(step.tint).keyboardShortcut(.defaultAction)
             }
         }
         .padding(18)
         .background(.regularMaterial, in: .rect(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(0.12)))
+        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Color.primary.opacity(0.14)))
         .shadow(color: .black.opacity(0.4), radius: 24, y: 10)
     }
 }

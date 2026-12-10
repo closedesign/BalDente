@@ -9,17 +9,19 @@ struct UpdatesSection: View {
     var body: some View {
         SettingsGroup("Updates") {
             SettingRow("arrow.down.circle.fill", .green, "Check for updates automatically", "Looks for a new BalDente release on GitHub about once a day. It only tells you; nothing installs until you click Install, and your settings are never touched.") {
-                Toggle("", isOn: Binding(get: { model.autoUpdateCheck }, set: { model.autoUpdateCheck = $0 })).labelsHidden().toggleStyle(.switch)
+                Toggle("", isOn: Binding(get: { model.autoUpdateCheck }, set: { model.autoUpdateCheck = $0 })).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .green))
             }
             SettingRow("arrow.triangle.2.circlepath", .blue, "Check for updates now", model.updateStatus.isEmpty ? "See whether a newer version is out." : model.updateStatus) {
-                HStack {
-                    if let u = model.availableUpdate {
-                        if u.dmg != nil {
-                            Button("Install \(u.version)") { model.installUpdate() }.buttonStyle(.glassProminent).disabled(model.installingUpdate)
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 8) {
+                        if let u = model.availableUpdate {
+                            if u.dmg != nil {
+                                Button("Install \(u.version)") { model.installUpdate() }.buttonStyle(.liquidProminent).disabled(model.installingUpdate)
+                            }
+                            Link("Release page", destination: u.page)
                         }
-                        Link("Release page", destination: u.page)
+                        Button("Check now") { model.checkForUpdates(manual: true) }.buttonStyle(.liquid).disabled(model.checkingUpdates || model.installingUpdate)
                     }
-                    Button("Check now") { model.checkForUpdates(manual: true) }.buttonStyle(.glass).disabled(model.checkingUpdates || model.installingUpdate)
                 }
             }
             if model.installingUpdate {
@@ -35,7 +37,7 @@ struct UpdatesSection: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if model.updateProgress != nil {
-                        Button("Cancel") { model.cancelUpdateDownload() }.buttonStyle(.glass)
+                        Button("Cancel") { model.cancelUpdateDownload() }.buttonStyle(.liquid)
                     }
                 }
                 .padding(.vertical, 4)
@@ -57,7 +59,7 @@ struct UpdatesSection: View {
                         Text(b.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Restore") { confirm = b }.buttonStyle(.glass)
+                    Button("Restore") { confirm = b }.buttonStyle(.liquid)
                 }
             }
         }

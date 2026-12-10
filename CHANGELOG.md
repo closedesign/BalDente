@@ -1,8 +1,21 @@
 # Changelog
 
 ## Road to 1.0
-BalDente stays on 0.x until: it is notarized, it has been tested on at least three Mac models and two macOS versions, it has had a week of daily use
+BalDente stays on 0.x until: it has had a week of daily use
 without a charging bug, and the helper installs, updates and uninstalls cleanly on a fresh account.
+
+## 0.22 (pre-release)
+- **Glass buttons that move:** buttons are glass capsules that lift and catch the light under the pointer and squish when pressed. Top Up is one button that morphs into Cancel Top Up.
+- **Fewer, clearer pages:** the sidebar has 7 pages instead of 13. Charging Tools is split into Charging (heat, sailing, macOS limit, Low Power Mode, LED) and Schedules (Ready by, calendar, discharge, calibration, sleep, repeating tasks). Menu Bar Icon and Status Panel are one Menu Bar page with tabs, and Appearance, General and About are tabs of one Settings page. ⌘, opens Settings. The window reopens on the page you left, even from an older version.
+- **Sidebar fix:** the selected page's highlight slides between rows and no longer covers the page name.
+- **Better use of space:** Charging Tools cards pack by height instead of stretching to match, and Overview's battery stats always fill whole rows.
+- **macOS Charge Limit is read-only:** BalDente shows the limit set in System Settings > Battery, says it can't change it, and links to Battery Settings. The manual step picker is gone.
+- **macOS limit changes show up right away:** BalDente re-reads the limit when you leave System Settings, open the menu bar panel or bring its window forward (and once a minute while the window or panel is open), instead of only at launch and wake.
+- **Keyboard and VoiceOver:** the new switches, sliders and tabs work with Tab, Space and the arrow keys, and VoiceOver reads them as standard controls. Narrow windows show the tabs as a menu.
+- **Helper fixes (needs a helper update, one password prompt):** "Stay awake until the limit" lets the Mac sleep once macOS's own limit stops charging, instead of keeping it awake all night. The MagSafe LED turns green when macOS holds the charge. "Stop charging when sleeping" no longer cuts the charger in Travel Mode or for a zone macOS holds.
+- **Ready by warns about macOS's limit:** if the macOS Charge Limit is below a Ready by target, the Leaving card says the Mac will stop short.
+- **Calibration fix:** with a macOS limit set, calibration only aims for 100% during its charge step, not while it drains or rests.
+- **Wi-Fi network list in the menu bar panel:** the Network section has a "Wi-Fi Networks" list of nearby networks (signal bars, lock, checkmark on the current one). It scans only when you open the list, and picking a network opens System Settings > Wi-Fi.
 
 ## 0.21 (pre-release)
 - **macOS Charge Limit is now automatic:** BalDente reads the limit you set in System Settings > Battery (via `pmset -g battlimit`) at launch, when you switch back to the app and after wake, so zones at that level are handed to macOS without any setup. The Charging page picker defaults to "Automatic (follow macOS)"; "Not using" or a fixed step still work, and a step you picked by hand before is kept.

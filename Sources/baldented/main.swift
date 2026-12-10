@@ -146,8 +146,9 @@ func perform(_ t: ScheduledTask, _ pct: Int) -> String {
 
 /// Right before the Mac sleeps: cut the charger so it cannot charge past the limit while nothing is running to stop it.
 func stopChargingForSleep() {
-    guard state.stopWhenSleeping, !state.task.active, plugged, let pct = batteryPercent(),
-          pct > LimiterState.sleepFloor, pct < 100 else { return }
+    guard let pct = batteryPercent(),
+          HelperPolicy.cutForSleep(option: state.stopWhenSleeping, taskActive: state.task.active, plugged: plugged,
+                                   percent: pct, upper: state.upper, floor: LimiterState.sleepFloor) else { return }
     do { try backend.setAdapter(on: false); sleepHold = true; print("sleeping at \(pct)%: charger held") }
     catch { print("sleep hold failed: \(error)") }
 }
@@ -250,9 +251,12 @@ func apply() {
         else { want = adapterOn }   // inside the sailing range: leave things as they are
     }
     if state.task.kind == "topup", let t = temp, t >= Double(HeatLimit.ratedChargeMax) { want = false }   // too hot even for a top up
-    holdAwake((state.task.kind == "calibrate" && state.task.pausedAt == nil) || startingSoon || (state.stayAwake && plugged && want && state.enabled && pct < state.upper))   // a topup keeps charging while asleep; calibration needs the Mac awake
+    let charging = batt?.charging
+    holdAwake((state.task.kind == "calibrate" && state.task.pausedAt == nil) || startingSoon
+              || HelperPolicy.stayAwake(option: state.stayAwake, enabled: state.enabled, plugged: plugged, wantAdapter: want,
+                                        charging: charging, percent: pct, upper: state.upper))   // a topup keeps charging while asleep; calibration needs the Mac awake
     if pct <= 5 { want = true }     // never strand the battery
-    updateLED(plugged: plugged, holding: !want && !heatHold)
+    updateLED(plugged: plugged, holding: HelperPolicy.ledHolding(wantAdapter: want, charging: charging, heatHold: heatHold))
     if want != adapterOn {
         do { try backend.setAdapter(on: want) } catch { print("adapter write failed: \(error)"); return }
         print("\(pct)% temp \(temp.map { String(format: "%.1f", $0) } ?? "?")C: adapter \(want ? "on" : "off")")

@@ -43,13 +43,24 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
     /// Menu bar icon and status panel settings.
     @Published var trio = TrioPrefs.load() { didSet { if trio != oldValue { trio.save() } } }
     @Published var panelOpen = false
-    /// Which page of the main window is showing, what's typed in its search box, and the setting to flash after a search jump.
-    /// Where the window opens: the page it was on last time.
-    @Published var page = SettingsPage(rawValue: UserDefaults.standard.string(forKey: "lastPage") ?? "") ?? .overview {
+    /// Which page of the main window is showing, active sub-tabs, what's typed in search, and the setting to flash.
+    @Published var page: SettingsPage = {
+        let resolved = SettingsPage.resolveStored(UserDefaults.standard.string(forKey: "lastPage") ?? "")
+        return resolved.page
+    }() {
         didSet { UserDefaults.standard.set(page.rawValue, forKey: "lastPage") }
     }
+    @Published var menuBarTab: MenuBarTab = {
+        let resolved = SettingsPage.resolveStored(UserDefaults.standard.string(forKey: "lastPage") ?? "")
+        if let t = MenuBarTab(rawValue: UserDefaults.standard.string(forKey: "lastMenuBarTab") ?? "") { return t }
+        return resolved.menuBarTab ?? .icon
+    }() { didSet { UserDefaults.standard.set(menuBarTab.rawValue, forKey: "lastMenuBarTab") } }
+    @Published var settingsTab: SettingsTab = {
+        if let t = SettingsTab(rawValue: UserDefaults.standard.string(forKey: "lastSettingsTab") ?? "") { return t }
+        return SettingsPage.resolveStored(UserDefaults.standard.string(forKey: "lastPage") ?? "").settingsTab ?? .appearance
+    }() { didSet { UserDefaults.standard.set(settingsTab.rawValue, forKey: "lastSettingsTab") } }
     @Published var settingsFileMessage = ""
-    /// Set by Overview's Ready by card so the Charging page opens the editor straight away (one click, not two).
+    /// Set by Overview's Ready by card so the Schedules page opens the editor straight away (one click, not two).
     @Published var readyByRequested = false
     @Published var query = ""
     @Published var focus: String?
@@ -121,13 +132,13 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
     func installUpdate() {
         guard let u = availableUpdate, let dmg = u.dmg, !installingUpdate else { return }
         installingUpdate = true
-        updateTask = Task {
-            do { try await UpdateInstaller.install(dmg: dmg, version: u.version) { [weak self] t in Task { @MainActor in self?.updateStatus = t } }
-                progress: { [weak self] f in Task { @MainActor in self?.updateProgress = f } } }
+        updateTask = Task { [weak self] in
+            do { try await UpdateInstaller.install(dmg: dmg, version: u.version) { t in Task { @MainActor in self?.updateStatus = t } }
+                progress: { f in Task { @MainActor in self?.updateProgress = f } } }
             catch {
-                installingUpdate = false
-                updateProgress = nil
-                updateStatus = (error as? UpdateInstaller.Failure)?.message ?? "The update couldn't be installed. Download it instead."
+                self?.installingUpdate = false
+                self?.updateProgress = nil
+                self?.updateStatus = (error as? UpdateInstaller.Failure)?.message ?? "The update couldn't be installed. Download it instead."
             }
         }
     }
@@ -136,13 +147,6 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
     private func beginUpdateVerification() {
         if let data = try? Data(contentsOf: Config.url) { backupStore.save(data, version: UserDefaults.standard.string(forKey: "lastVersionSeen") ?? "older") }
         backups = backupStore.list()
-        readMacLimit()
-        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.readMacLimit() }
-        }
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.readMacLimit() }
-        }
         verifyAgainst = UserDefaults.standard.data(forKey: Self.fingerprintKey).flatMap { try? JSONDecoder().decode(SettingsFingerprint.self, from: $0) }
     }
 
@@ -212,7 +216,7 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
     private(set) var zoneWear = (try? Data(contentsOf: Model.zoneWearURL)).flatMap { try? JSONDecoder().decode(ZoneWear.self, from: $0) } ?? ZoneWear()
     /// A zone that keeps the battery above 80% for many hours a week. Suggest only: lowering it is the user's tap.
     @Published private(set) var wearSuggestion: WearSuggestion?
-    private var lastWearSample: Date?
+    private var sampleClock = SampleClock()
     /// Hours the charger was cut while plugged in this week. Not @Published, like `zoneWear`: only History reads it.
     private(set) var batteryHold = (try? Data(contentsOf: Model.batteryHoldURL)).flatMap { try? JSONDecoder().decode(BatteryHold.self, from: $0) } ?? BatteryHold()
     private var holdUnsaved: TimeInterval = 0
@@ -257,6 +261,30 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
         // Network lookups happen only when the network changes (debounced), never on a timer.
         monitor.pathUpdateHandler = { [weak self] _ in Task { @MainActor in self?.scheduleNetworkRefresh() } }
         monitor.start(queue: .global(qos: .utility))
+        readMacLimit()
+        // Hold and wear time is saved every ten counted minutes; flush the remainder on quit so short sessions aren't lost.
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.flushSamples() }
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.readMacLimit() }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.readMacLimit() }
+        }
+        // The limit is changed in System Settings, so re-read the moment the user leaves it (switches away or quits).
+        for name in [NSWorkspace.didDeactivateApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] n in
+                let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                guard app?.bundleIdentifier == "com.apple.systempreferences" else { return }
+                Task { @MainActor in self?.readMacLimit() }
+            }
+        }
+        // Coming back to an already-active window doesn't post didBecomeActive, so also re-read when the main window becomes key.
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] n in
+            guard let w = n.object as? NSWindow, w.styleMask.contains(.titled), !(w is NSPanel) else { return }
+            Task { @MainActor in self?.readMacLimitIfStale(maxAge: 5) }
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshStatus() }
         }
@@ -395,6 +423,10 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
 
     /// Reads the battery and zone locally, asks the daemon for its status off the main thread, then finishes in `apply(_:)`.
     func refreshStatus() {
+        // Backstop for a limit changed some other way: while someone is looking (window or panel open), re-read at most once a minute.
+        if panelOpen || NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) }) {
+            readMacLimitIfStale(maxAge: 60)
+        }
         info = BatteryInfo.read()
         helperInstalled = Installer.installed
         helperOutdated = Installer.outdated
@@ -412,9 +444,10 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
     }
 
     private func apply(_ fresh: Status?) {
-        status = fresh
         // The daemon reports -1 when it can't read the SMC percentage; macOS's own figure is better than "-1%".
-        if var s = status, s.percent < 0 { s.percent = system.power.percent; status = s }
+        var normalized = fresh
+        if var s = normalized, s.percent < 0 { s.percent = system.power.percent; normalized = s }
+        status = normalized
         var t = resolveZone(config, networks: networks, inside: inside)
         if let end = travelUntil, end <= Date() { travelUntil = nil }
         if travelUntil != nil { t = Target(label: "Travel Mode", upper: 100, lower: 99) }
@@ -423,8 +456,7 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
         }
         t = t.sending(sailing: sailing)   // the ring, panel and helper all see the level that is really enforced
         target = t
-        recordWear(t)
-        recordHold()
+        recordSamples(t)
         checkChargeKeys()
         maybeAutoDischarge(t)
         maybeOvernightCalibration()
@@ -668,6 +700,8 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
                 UserDefaults.standard.set(since, forKey: "offlineNoticeFor")
                 announce(.helperOffline)
             }
+        } else if !helperInstalled {
+            offlineSince = nil
         } else if status != nil, let since = offlineSince {
             offlineSince = nil
             if UserDefaults.standard.object(forKey: "offlineNoticeFor") as? Date == since { announce(.helperBack) }
@@ -693,20 +727,6 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
         guard Date().timeIntervalSince(since) > 30 * 86400 || h > base else { return }   // a higher reading (recalibration) resets the baseline
         if base - h >= 2 { notify("Battery health dropped to \(h)%", "It was \(base)% a month ago. Lower limits and heat protection slow this down.") }
         d.set(h, forKey: "healthBaseline"); d.set(Date(), forKey: "healthBaselineDate")
-    }
-
-    func exportConfig() {
-        let p = NSSavePanel(); p.nameFieldStringValue = "BalDente-settings.json"; p.allowedContentTypes = [.json]
-        guard p.runModal() == .OK, let url = p.url else { return }
-        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        do { try enc.encode(config).write(to: url) } catch { setupError = "Couldn't export: \(error.localizedDescription)" }
-    }
-
-    func importConfig() {
-        let p = NSOpenPanel(); p.allowedContentTypes = [.json]; p.allowsMultipleSelection = false
-        guard p.runModal() == .OK, let url = p.url else { return }
-        do { config = try JSONDecoder().decode(Config.self, from: Data(contentsOf: url)).sanitized() }
-        catch { setupError = "That file isn't a BalDente settings export." }
     }
 
     /// The ring's markers can be dragged when the limit comes from a zone or "Everywhere else"; Top Up and Travel Mode are fixed at 100%.
@@ -746,9 +766,20 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
         if fixed != config.zones[i].name { config.zones[i].name = fixed }
     }
 
-    /// Jumps to a page, optionally flashing one setting on it. Clears the search box so the page is visible.
-    func go(_ p: SettingsPage, focus f: String? = nil) {
+    /// Jumps to a page, optionally selecting a sub-tab and flashing one setting on it. Clears search so the page is visible.
+    func go(_ p: SettingsPage, menuBarTab: MenuBarTab? = nil, settingsTab: SettingsTab? = nil, focus f: String? = nil) {
         query = ""
+        if let menuBarTab { self.menuBarTab = menuBarTab }
+        if let settingsTab { self.settingsTab = settingsTab }
+        // A jump by anchor alone (the tour, Overview cards) opens the tab that holds it.
+        if let f, menuBarTab == nil, settingsTab == nil {
+            let tabs = SettingsIndex.tabs(forAnchor: f)
+            if p == .menuBar, let t = tabs.menuBar { self.menuBarTab = t }
+            if p == .settings {
+                if let t = tabs.settings { self.settingsTab = t }
+                else if f == "Notifications" { self.settingsTab = .alerts }
+            }
+        }
         page = p
         focus = f
         guard f != nil else { return }
@@ -756,6 +787,13 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
             try? await Task.sleep(for: .seconds(2.2))
             if focus == f { withAnimation(.easeOut(duration: 0.4)) { focus = nil } }
         }
+    }
+
+    func open(_ item: SettingsItem) {
+        go(SettingsIndex.page(for: item),
+           menuBarTab: SettingsIndex.menuBarTab(for: item),
+           settingsTab: SettingsIndex.settingsTab(for: item),
+           focus: item.anchor)
     }
 
     func addCurrentNetwork(to id: UUID) {
@@ -841,7 +879,7 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
     func openReadyBy() {
         holdHint.uses += 1
         readyByRequested = true
-        go(.charging, focus: "Ready by")
+        go(.schedules, focus: "Ready by")
     }
 
     // MARK: Habits
@@ -1005,69 +1043,140 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
 
     nonisolated static var zoneWearURL: URL { Config.url.deletingLastPathComponent().appendingPathComponent("zone-wear.json") }
 
-    /// Piggybacks on the 20 s refresh; written to disk every ten minutes of counted time, not every sample.
-    private func recordWear(_ t: Target) {
+    /// Piggybacks on the 20 s refresh; both wear and hold share one sample clock so neither zeroes out the other's step.
+    private func recordSamples(_ t: Target) {
         let now = Date()
-        defer { lastWearSample = now }
-        guard let last = lastWearSample, status != nil else { return }
-        let step = now.timeIntervalSince(last)
-        guard zoneWear.record(zone: t.label, percent: percent, elapsed: step, at: now) else { return }
-        wearUnsaved += step
-        if wearUnsaved >= 600 { saveWear(); evaluateWear() }
+        guard let r = sampleClock.sample(at: now, active: status != nil, zone: t.label, percent: percent,
+                                         held: holding && !onBattery, wear: &zoneWear, hold: &batteryHold) else { return }
+        if r.wearChanged {
+            wearUnsaved += r.step
+            if wearUnsaved >= 600 { saveWear(); evaluateWear() }
+        }
+        if r.holdChanged {
+            holdUnsaved += r.step
+            if holdUnsaved >= 600 { saveHold() }
+        }
     }
 
     // MARK: macOS charge limit
 
     private var macLimitBlocked = false
-    /// What `pmset -g battlimit` reported at the last read (nil: no limit set in macOS).
-    @Published private(set) var detectedMacLimit: Int?
+    @Published private(set) var macLimit: Int?
+    @Published private(set) var readingMacLimit = false
+    private var lastMacLimitRead: Date?
+    private var macLimitReadAgain = false
+    /// False until the first successful read, so the UI doesn't claim "no limit" before it knows.
+    @Published private(set) var macLimitKnown = false
 
-    /// The macOS charge limit in force, detected or hand-picked.
-    var macLimit: Int? { config.effectiveMacLimit(detected: detectedMacLimit) }
+    /// The active Ready by, Top Up, or Calibration task can request a higher charge than the current zone.
+    var chargingGoal: Int {
+        return MacChargeLimit.chargingGoal(
+            taskKind: task?.kind,
+            taskTarget: task?.target,
+            taskPhase: task?.phase,
+            taskPaused: task?.pausedAt != nil,
+            zoneUpper: target.upper
+        )
+    }
 
-    /// Reads macOS's limit off the main thread. Runs on launch, when the app is activated and after wake, never on a timer.
+    /// Only surface a macOS cap warning while plugged in and aiming higher than macOS allows (not while on battery or discharging).
+    var macLimitMessage: String? {
+        guard status != nil, !onBattery, task?.kind != "discharge", percent < chargingGoal else { return nil }
+        return MacChargeLimit.blockMessage(upper: chargingGoal, macLimit: macLimit)
+    }
+
+    /// Read on launch, activate, wake, leaving System Settings, panel open and window key; plus at most once a minute from
+    /// `refreshStatus` while the window or panel is visible (the one documented exception to "no polling": it spawns `pmset`).
+    /// Re-reads only if the last read is older than `maxAge` seconds, so frequent events don't spawn `pmset` over and over.
+    func readMacLimitIfStale(maxAge: TimeInterval) {
+        // A read already running may have sampled before this event: queue one more instead of dropping it.
+        if readingMacLimit { macLimitReadAgain = true; return }
+        if let last = lastMacLimitRead, Date().timeIntervalSince(last) < maxAge { return }
+        readMacLimit()
+    }
+
     func readMacLimit() {
+        // An event during a read may mean the value changed after pmset sampled it: read once more when this one ends.
+        guard !readingMacLimit else { macLimitReadAgain = true; return }
+        readingMacLimit = true
+        lastMacLimitRead = Date()
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset"); p.arguments = ["-g", "battlimit"]
-            let pipe = Pipe(); p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
-            guard (try? p.run()) != nil else { return }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
-            let limit = MacChargeLimit.parse(String(decoding: data, as: UTF8.self))
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+            p.arguments = ["-g", "battlimit"]
+            let pipe = Pipe()
+            p.standardOutput = pipe
+            p.standardError = FileHandle.nullDevice
+            // nil = the read failed (keep the last good value); .some(nil) = macOS reports no limit.
+            var result: Int??
+            if (try? p.run()) != nil {
+                // Never let a stuck pmset block every later read.
+                let pid = p.processIdentifier
+                let killer = DispatchWorkItem {
+                    guard p.isRunning else { return }
+                    p.terminate()
+                    // Still there a second later (ignores SIGTERM): kill it so the pipe closes and the read ends.
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 1) { if p.isRunning { kill(pid, SIGKILL) } }
+                }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: killer)
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                p.waitUntilExit()
+                killer.cancel()
+                let text = String(decoding: data, as: UTF8.self)
+                // Only trust a well-formed battlimit report; anything else is a failed read that keeps the last value.
+                if p.terminationStatus == 0, Self.isBattlimitReport(text) {
+                    result = .some(MacChargeLimit.parse(text))
+                }
+            }
+            let detected = result
             Task { @MainActor in
-                guard let self, self.detectedMacLimit != limit else { return }
-                self.detectedMacLimit = limit
+                guard let self else { return }
+                self.readingMacLimit = false
+                if self.macLimitReadAgain { self.macLimitReadAgain = false; self.readMacLimit() }
+                guard let value = detected else { return }
+                self.macLimitKnown = true
+                guard self.macLimit != value else { return }
+                self.macLimit = value
                 self.refreshStatus()
             }
         }
     }
 
-    /// With a macOS limit in use, tell the user when a zone switch needs it raised, and when it can go back. Reminds, never changes.
+    /// pmset's report starts with "Battery level limits" and every `{…}` entry carries a `chargeSocLimitSoc`. An empty list means no limit;
+    /// a missing header, unbalanced braces or an entry without a level is not a report, so it must not read as "no limit".
+    nonisolated static func isBattlimitReport(_ text: String) -> Bool {
+        guard text.contains("Battery level limits") else { return false }
+        let opens = text.filter { $0 == "{" }.count, closes = text.filter { $0 == "}" }.count
+        guard opens == closes else { return false }
+        return text.components(separatedBy: "chargeSocLimitSoc").count - 1 == opens
+    }
+
+    /// Announce when macOS starts or stops blocking the current charge goal.
     private func remindMacLimit(_ t: Target) {
         guard let m = macLimit else { macLimitBlocked = false; return }
-        let blocked = MacChargeLimit.role(upper: t.upper, macLimit: m) == .blocked
+        let blocked = MacChargeLimit.role(upper: chargingGoal, macLimit: m) == .blocked
         guard blocked != macLimitBlocked else { return }
         macLimitBlocked = blocked
-        announce(.macLimit(blocked: blocked, zone: t.label, upper: t.upper, macLimit: m))
+        // Name what wants the higher charge: the task when one is running, else the zone.
+        let owner: String
+        if let k = task, k.kind == "topup" { owner = "Top Up" }
+        else if let k = task, k.kind == "calibrate", k.pausedAt == nil, k.phase == "charge" { owner = "Calibration" }
+        else { owner = t.label }
+        announce(.macLimit(blocked: blocked, zone: owner, upper: chargingGoal, macLimit: m))
     }
 
     // MARK: Time on battery while plugged in
 
     nonisolated static var batteryHoldURL: URL { Config.url.deletingLastPathComponent().appendingPathComponent("battery-hold.json") }
 
-    /// Shares the zone-wear sample clock, so both advance by the same step; saved every ten minutes of counted time.
-    private func recordHold() {
-        guard let last = lastWearSample, status != nil else { return }
-        let step = Date().timeIntervalSince(last)
-        guard batteryHold.record(held: holding && !onBattery, elapsed: step, at: Date()) else { return }
-        holdUnsaved += step
-        if holdUnsaved >= 600 { saveHold() }
+    func flushSamples() {
+        if holdUnsaved > 0 { saveHold() }
+        if wearUnsaved > 0 { saveWear() }
     }
 
     private func saveHold() {
-        holdUnsaved = 0
         try? FileManager.default.createDirectory(at: Self.batteryHoldURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let d = try? JSONEncoder().encode(batteryHold) { try? d.write(to: Self.batteryHoldURL, options: .atomic) }
+        if let d = try? JSONEncoder().encode(batteryHold), (try? d.write(to: Self.batteryHoldURL, options: .atomic)) != nil { holdUnsaved = 0 }
     }
 
     /// The helper reports which charge-control keys this Mac lets it read. If a macOS update opens any, say so once per set of keys.
@@ -1080,9 +1189,8 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
     }
 
     private func saveWear() {
-        wearUnsaved = 0
         try? FileManager.default.createDirectory(at: Self.zoneWearURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let d = try? JSONEncoder().encode(zoneWear) { try? d.write(to: Self.zoneWearURL, options: .atomic) }
+        if let d = try? JSONEncoder().encode(zoneWear), (try? d.write(to: Self.zoneWearURL, options: .atomic)) != nil { wearUnsaved = 0 }
     }
 
     func evaluateWear() {
@@ -1151,7 +1259,7 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
     var readyPreview: ReadyPreview? {
         guard let st = status?.state else { return nil }
         return ReadyPreview.make(st.chargeSchedule, activeLabel: target.wireLabel, percent: percent, plugged: !onBattery,
-                                 tempC: status?.tempC ?? info?.tempC, taskActive: st.task.active, now: Date())
+                                 tempC: status?.tempC ?? info?.tempC, macLimit: macLimit, taskActive: st.task.active, now: Date())
     }
 
     /// Runs a baldente:// action. Every one is logged under Top Up, Travel mode and tasks.
@@ -1196,8 +1304,22 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
         cmd("discharge \(goal)")
     }
 
+    /// The macOS limit, when it is what's stopping the charge right now: plugged in, at or above it, and no heat hold,
+    /// drain or rest that would explain the stop instead.
+    private var cappedByMac: Int? {
+        guard macLimitMessage != nil, let m = macLimit, percent >= m, status?.heatHold != true,
+              powerSource.phase != .charging else { return nil }
+        if let t = task {
+            guard t.pausedAt == nil else { return nil }
+            let charging = (t.kind == "topup" && t.phase != "hold") || (t.kind == "calibrate" && t.phase == "charge")
+            guard charging else { return nil }
+        }
+        return m
+    }
+
     var headline: String {
         guard let s = status else { return "Helper offline" }
+        if let m = cappedByMac { return "Capped at \(m)% by macOS" }
         if let t = task {
             if t.kind == "topup" { return t.phase == "hold" ? "Ready to go" : "Charging for your trip" }
             if t.kind == "discharge" { return "Discharging to \(t.target)%" }
@@ -1210,14 +1332,18 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
 
     var subline: String {
         guard status != nil else { return "Set up the background helper to take control of charging." }
+        if cappedByMac != nil, let message = macLimitMessage { return message }
         if let t = task {
             if t.kind == "topup" { return "Ready by is active, so zone limits are paused until you leave." }
             if t.kind == "discharge" { return "Charger is off until the battery reaches \(t.target)%." }
-            if t.pausedAt != nil { return "Your normal limits apply until you resume it on Charging Tools." }
+            if t.pausedAt != nil { return "Your normal limits apply until you resume it on Schedules." }
             return "Full cycle: 15%, then 100%, then a one-hour rest."
         }
         if status?.heatHold == true {
             return "The charger is off until the battery cools 3 °C below \(status?.state.heatLimit ?? HeatLimit.defaultLimit) °C. Below \(HeatLimit.chargeFloor)% it charges anyway."
+        }
+        if MacChargeLimit.role(upper: target.upper, macLimit: macLimit) == .macOSHolds {
+            return "macOS manages this zone’s \(target.upper)% charge limit."
         }
         if onBattery { return "Plug in and BalDente charges to \(target.upper)%, then holds." }
         if holding { return "Charger paused. It comes back at \(target.lower)%." }
@@ -1230,9 +1356,10 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
         let order = [2, 3, 4, 5, 6, 7, 1]
         let names = Calendar.current.shortWeekdaySymbols
         let byKey = Dictionary(grouping: cs.slots) { String(format: "%02d:%02d to %d%%", $0.hour, $0.minute, $0.percent) }
-        var text = byKey.keys.sorted().map { k in
-            let days = (byKey[k] ?? []).map(\.weekday).sorted { order.firstIndex(of: $0)! < order.firstIndex(of: $1)! }
-            return days.map { names[$0 - 1] }.joined(separator: ", ") + " " + k
+        var text = byKey.keys.sorted().compactMap { k -> String? in
+            let days = (byKey[k] ?? []).map(\.weekday).sorted { (order.firstIndex(of: $0) ?? 7) < (order.firstIndex(of: $1) ?? 7) }
+            let named = days.compactMap { (1...7).contains($0) && names.indices.contains($0 - 1) ? names[$0 - 1] : nil }
+            return named.isEmpty ? nil : named.joined(separator: ", ") + " " + k
         }.joined(separator: " · ")
         if let z = cs.onlyZone { text += " (\(z) only)" }
         return text

@@ -12,9 +12,10 @@ project file. Not a git repo yet — if you add one, use `.gitignore` for `.buil
   Unix socket. This process runs as root.
 - `Sources/baldente` — CLI client that talks to the daemon over the socket.
 - `Sources/BalDenteApp` — SwiftUI app + AppKit status item. `Model.swift` is the single `@MainActor` state object.
-  `MainWindow.swift` is the sidebar shell (search box, ⌘F, routes `SettingsPage` → page views); pages live in
-  `OverviewPage`, `ChargingPage`, `ConfigPages` (zones, appearance, general, about) and `Trio/TrioSettingsView.swift`
-  (menu bar pages). `Pages.swift` holds `SettingsPage` and `SettingsIndex` (the searchable list). `HistoryPage.swift` charts the daily log, shows the 80%-health projection, and offers export/reset (parsing, per-day dedupe, summary and projection math in `BalDenteCore/History.swift`, unit-tested); `CalendarReady.swift`
+  `MainWindow.swift` is the sidebar shell (search box, ⌘F, routes `SettingsPage` → page views). 7 pages: Overview, Zones, Charging + Schedules
+  (both `ChargingPage(section:)`), Battery History, Menu Bar (`Trio/TrioSettingsView.swift`, tabs `MenuBarTab` incl. Status Panel) and Settings
+  (`SettingsPageView` in `ConfigPages`, tabs `SettingsTab`: Appearance, System/Alerts/Data = `GeneralPage`, About). `Pages.swift` holds `SettingsPage`,
+  the tabs, `resolveStored` (maps old `lastPage` names) and `SettingsIndex` (each entry names its page and tab; `Model.go` picks the tab from an anchor). `HistoryPage.swift` charts the daily log, shows the 80%-health projection, and offers export/reset (parsing, per-day dedupe, summary and projection math in `BalDenteCore/History.swift`, unit-tested); `CalendarReady.swift`
   sets Ready by from EventKit (event-driven, no polling; slot math in `ReadyPlan`). `Compact.swift` is the dense alternative layout. `Tutorial.swift` has the first-run intro sheet and What's New; `GuidedTour.swift` is the spotlight tour (steps point at
   `settingAnchor`/`tourAnchor` ids; anchors use `transformAnchorPreference` so a group's anchor doesn't hide its rows'). Add a tour step by anchoring the view and adding a `TourStep`. `Trio/` also has the status item controller, renderer, panel and system monitor.
 - Helper-side extras (all behind new `baldented` commands, so they need a helper update): `Tasks.swift` (`ScheduledTask` recurrence math, `TaskBook`, wire format; daemon runs due tasks in `runDueTasks`, history in `taskLog`), sleep hooks (`Hooks.swift`: C callbacks must live outside `main.swift`), `MagSafeLED` (`ACLC`), `LeaveTime` (travel time; slots always store *leave* times and `ChargeSchedule.travelMinutes` is display metadata only).
@@ -55,8 +56,8 @@ There's no Xcode project — everything goes through `swift build`/`swift test` 
 - The version lives in the `VERSION` file (read by `make_app.sh`; the build number is the git commit count). **Bump it after every major change**
   (a new feature, a user-visible behavior change, or a notable fix), add a matching `## <version>` heading to `CHANGELOG.md`, and say so in the commit.
 - We are pre-1.0 on purpose: stay on `0.x` (bump the minor for features and big fixes, e.g. 0.5 to 0.6). Tag releases `v<version>` and publish them as GitHub
-  pre-releases until the 1.0 checklist in `CHANGELOG.md` is done: notarized build, tested on at least three Mac models and two macOS versions, a week of daily use
-  without a charging bug, and a clean install/update/uninstall of the helper on a fresh account.
+  pre-releases until the "Road to 1.0" list in `CHANGELOG.md` is done: a week of daily use without a charging bug, and a clean install/update/uninstall
+  of the helper on a fresh account. (Notarization and the multi-Mac test gates were dropped on purpose; don't add them back.)
 
 ## README upkeep (do this every time)
 - **Whenever you add, change or remove a user-visible feature or setting, update `README.md` in the same change** (the "All features" list, and
@@ -78,13 +79,18 @@ There's no Xcode project — everything goes through `swift build`/`swift test` 
   `BALDENTE_TEST_CHARGING=1` for the animation. Closing the window must not quit the app (`AppDelegate`).
 - Never swap a SwiftUI `Image` per frame inside a page: it re-lays out the whole page (every `MasonryLayout` card). Animated previews draw into
   a fixed-size layer (`LiveIconView` in `TrioSettingsView.swift`); that change took the Icon page from ~40% to ~5% CPU while charging.
+- One deliberate exception: `refreshStatus` re-reads the macOS limit (`pmset`) at most once a minute, only while the window or panel is visible
+  (`readMacLimitIfStale`); the main paths are events (leaving System Settings, panel open, window key). Don't widen it.
 - No new timers or polling. Use notifications/events that already arrive; piggyback on `Model.refreshStatus` (20 s) or
   the once-a-day log. The only fast timer is the charging animation (20 fps), which stops when not charging, the display
   sleeps, or Reduce Motion is on. Only touch `NSStatusBarButton` properties when the value changed.
 - Never talk to the daemon on the main thread: use `Model.cmd(_:)` / `refreshStatus()` (serial `daemonQueue`).
-- Don't change `baldented` unless necessary: any change forces users to reinstall the helper (password prompt).
+- Don't change `baldented` unless necessary: any change forces users to reinstall the helper (password prompt). That includes any edit to `BalDenteCore`
+  (even a string in `Activity.swift`): the helper links Core and `Installer.outdated` compares the binary's SHA-256. Keep app-only changes in `BalDenteApp`.
+- Screenshots of the running app: capture by window id (`screencapture -l<id>`) without making it frontmost; activating it steals the user's typing.
 
 ## Layout rules
+- Buttons use `.buttonStyle(.liquid)` / `.liquidProminent` / `.liquid(.circle)` (`LiquidButtonStyle` in `LiquidControls.swift`), not Apple's `.glass`; Menus keep `.glassProminent`. Sidebar selection is one `matchedGeometryEffect` lens in the row's background: never draw it in a `GlassEffectContainer` overlay (it hid the label).
 - `SettingRow` uses `RowControlLayout` (control beside the label, or under it when the label would get under 230pt); pages of cards use `MasonryLayout` (1-3 columns).
   Rules live in Core (`RowLayoutRule`, `ColumnRule`) so they're tested. The window has no minimum size; the sidebar goes icon-only under 520pt.
 - Status panel: never `.mask` its ScrollView (off-screen rendering makes the popover's glass flip light/dark while scrolling); use
@@ -105,7 +111,7 @@ There's no Xcode project — everything goes through `swift build`/`swift test` 
   `Model.fixZoneName` on close. Tiles mark the active zone by `target.zoneID`, not by label.
 - Sailing is opt-in (`Config.sailing`, off by default). With it off the app sends `Target.sending(sailing:)` (resume = limit - 1) to the helper and `Model.target` holds that enforced level; zones keep their saved `lower`. No helper change. Use `ResumeLevel.effective`/`Zone.showing` for any UI that shows a resume level.
 - Pausing = cutting the adapter (`CHIE`); the pass-through keys (`bf*`, `CHTE`, `CH0B/C`) are missing or refused even for root on Mac16,1 / macOS 27.0.1, so the Mac runs from the battery while held. The helper only reports which `ChargeKeys.watched` read OK (`Status.chargeKeys`); the app announces once if that set changes. `LoadGuard` (helper, `loadguard on|off`) and the app-side `BatteryHold` (battery-hold.json) limit and show that cost.
-- macOS's own charge limit (80/85/90/95) is the only real AC pass-through. BalDente reads it from `pmset -g battlimit` (`MacChargeLimit.parse`, `Model.readMacLimit` on launch/activate/wake, no timer); `Config.macLimit` is only a manual override when `macLimitAuto` is false. `MacChargeLimit.sending` sends a matching zone to the helper as upper 100 (no cut) while `Model.target` keeps the real limit; `remindMacLimit` only announces. Never write to macOS's setting.
+- macOS's own charge limit (80/85/90/95) is the only real AC pass-through. BalDente reads it from `pmset -g battlimit` (`MacChargeLimit.parse`, `Model.readMacLimit` on events plus the visible-only once-a-minute backstop in Performance rules; `Model.isBattlimitReport` rejects malformed output so it never reads as "no limit"). Read-only: there is no manual override any more. `MacChargeLimit.sending` sends a matching zone to the helper as upper 100 (no cut) while `Model.target` keeps the real limit; `remindMacLimit` only announces. Never write to macOS's setting.
 - Labels sent to the helper go through `Target.wire` (Core); `baldented` applies the same function, so app and helper always agree on the label.
 - A throwaway test bundle (even with `BALDENTE_DEMO=1`) reads and writes the real `~/Library/Application Support/BalDente/config.json`; back it up before UI tests that change limits.
 - The Overview ring's markers are draggable (`BatteryRing.onLimitsChange`, math in `BalDenteCore/RingDrag.swift`); it commits once on release via `Model.setTargetLimits`.
@@ -119,6 +125,8 @@ There's no Xcode project — everything goes through `swift build`/`swift test` 
 - New fields on `Status`/`LimiterState` must be optional or custom-decoded: an old helper must not make a new app think the helper is offline, and the reverse.
 - Every new helper command parses fixed tokens with range checks (the socket buffer is 512 bytes); never decode JSON from the socket.
 - Calibration steps live in `CalibrationRun` (Core, tested); the daemon only calls `advance`. Every start goes through `startCalibration()`, which clears `calibrateAt` and marks today's repeat run, so a plan can't fire a second calibration after a manual one.
+- Helper decisions that depend on whether the battery is actually charging (stay awake, LED, sleep cut) live in `HelperPolicy` (Core, tested), fed by
+  `BatteryInfo.charging` (IOKit `IsCharging`, nil on old data). That's what makes them respect macOS's own limit, which the helper can't see otherwise.
 - Scheduled tasks never set the limit (zones own it and the app re-sends it every refresh). The LED key is only written once the user picks a mode (`lastLED`).
 - `AppIntents` need Xcode's metadata step, which SwiftPM does not run, so Shortcuts works through `baldente://` and the CLI instead.
 

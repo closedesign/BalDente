@@ -4,6 +4,9 @@ import SwiftUI
 /// The first page: ring and headline, battery facts, one-tap controls, and a pointer to every other page.
 struct OverviewPage: View {
     @ObservedObject var model: Model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var statsWidth: CGFloat = 900
+    private var statColumns: Int { statsWidth >= 6 * 128 ? 6 : statsWidth >= 3 * 128 ? 3 : 2 }
 
     private var status: Status? { model.status }
     private var task: TaskState? { model.task }
@@ -12,11 +15,25 @@ struct OverviewPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 30) {
             hero
-            if model.status?.heatHold == true { coolingCard }
-            if let p = model.readyPreview { leavingCard(p) }
-            if let h = model.holdHintText { holdHint(h) }
-            if let sug = model.habitSuggestion { habitCard(sug) }
-            if let ns = model.networkSuggestion { NetworkSuggestionView(model: model, suggestion: ns, compact: false) }
+            if let msg = model.macLimitMessage {
+                macLimitBanner(msg).transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+            }
+            if model.status?.heatHold == true {
+                coolingCard.transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+            }
+            if let p = model.readyPreview {
+                leavingCard(p).transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+            }
+            if let h = model.holdHintText {
+                holdHint(h).transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+            }
+            if let sug = model.habitSuggestion {
+                habitCard(sug).transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+            }
+            if let ns = model.networkSuggestion {
+                NetworkSuggestionView(model: model, suggestion: ns, compact: false)
+                    .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+            }
             MasonryLayout(minColumn: 440, spacing: 30) {
                 stats
                 VStack(alignment: .leading, spacing: 12) {
@@ -31,6 +48,10 @@ struct OverviewPage: View {
             }
             footer
         }
+        .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.25), value: model.holdHintText != nil)
+        .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.25), value: model.macLimitMessage != nil)
+        .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.25), value: model.status?.heatHold == true)
+        .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.25), value: model.readyPreview != nil)
     }
 
     private func header(_ title: String, _ sub: String) -> some View {
@@ -55,41 +76,74 @@ struct OverviewPage: View {
                                showsResume: model.sailing,
                                onLimitsChange: model.ringEditable ? { model.setTargetLimits(upper: $0, lower: $1) } : nil)
         return AnyLayout(horizontal ? AnyLayout(HStackLayout(spacing: 40)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 20))) {
-            ring.id("Charge ring").tourAnchor("Charge ring")
+            ring.settingAnchor("Charge ring")
             VStack(alignment: .leading, spacing: 10) {
                 Label(model.target.label.uppercased(), systemImage: model.topUp ? "bolt.fill" : "location.fill")
                     .font(.system(size: 11, weight: .bold, design: .rounded)).tracking(2)
                     .padding(.horizontal, 12).padding(.vertical, 6).glassEffect(.regular, in: .capsule)
-                Text(model.headline).font(.system(size: 40, weight: .bold, design: .rounded)).minimumScaleFactor(0.6).lineLimit(2)
+                Text(model.headline).font(.system(size: 40, weight: .bold, design: .rounded)).tracking(-0.6).minimumScaleFactor(0.6).lineLimit(2)
                 Text(model.subline).font(.system(.body, design: .rounded)).foregroundStyle(.secondary)
-                GlassEffectContainer(spacing: 10) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 10) { heroButtons }
-                        VStack(alignment: .leading, spacing: 10) { heroButtons }
-                    }
-                }.padding(.top, 6)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { heroButtons }
+                    VStack(alignment: .leading, spacing: 10) { heroButtons }
+                }
+                .padding(.top, 6)
+                .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.3), value: task != nil)
             }
             if horizontal { Spacer(minLength: 0) }
         }
     }
 
     @ViewBuilder private var heroButtons: some View {
-        Button { model.toggleTopUp() } label: {
-            pill(model.topUp ? "Cancel Top Up" : "Top Up to 100%", "bolt.fill")
+        // One capsule that morphs between its two states (text and symbol swap, width springs), instead of a button and a detached icon.
+        Button {
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.32)) { model.toggleTopUp() }
+        } label: {
+            Label {
+                Text(model.topUp ? "Cancel Top Up" : "Top Up to 100%").contentTransition(.interpolate)
+            } icon: {
+                Image(systemName: model.topUp ? "xmark" : "bolt.fill").contentTransition(.symbolEffect(.replace))
+            }
+            .font(.system(.body, design: .rounded).weight(.semibold)).lineLimit(1).fixedSize()
         }
-        .buttonStyle(.glassProminent).tint(model.accent).settingAnchor("Top Up")
+        .buttonStyle(.liquidProminent).tint(model.accent).controlSize(.large)
+        .settingAnchor("Top Up")
         if task != nil {
-            Button { model.cmd("cancel") } label: { pill("Cancel Task", "xmark") }.buttonStyle(.glass)
+            Button { model.cmd("cancel") } label: { heroLabel("Cancel Task", "xmark") }
+                .buttonStyle(.liquid).controlSize(.large)
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
         }
-        Button { model.config.overrideZone = nil } label: {
-            pill(model.config.overrideZone == nil ? "Automatic" : "Back to Automatic",
-                 model.config.overrideZone == nil ? "checkmark.circle.fill" : "wand.and.stars")
+        Button {
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.36, bounce: 0.26)) { model.config.overrideZone = nil }
+        } label: {
+            heroLabel(model.config.overrideZone == nil ? "Automatic" : "Back to Automatic",
+                      model.config.overrideZone == nil ? "checkmark.circle.fill" : "wand.and.stars")
         }
-        .buttonStyle(.glass).tint(model.config.overrideZone == nil ? model.accent : nil)
+        .buttonStyle(.liquid).controlSize(.large)
         .disabled(model.config.overrideZone == nil).settingAnchor("Automatic")
     }
 
+    private func heroLabel(_ text: String, _ icon: String) -> some View {
+        Label(text, systemImage: icon).font(.system(.body, design: .rounded).weight(.semibold)).lineLimit(1).fixedSize()
+            .contentTransition(.interpolate)
+    }
+
     // MARK: Hint and suggestion
+
+    private func macLimitBanner(_ text: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.macLimit.map { "macOS Charge Limit is set to \($0)%" } ?? "macOS Charge Limit active")
+                    .font(.callout.weight(.semibold))
+                Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button { SystemPane.open(SystemPane.battery) } label: { pill("Battery Settings…", "gearshape") }
+                .buttonStyle(.liquid)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12).liquidPanel(tint: .orange)
+    }
 
     /// "Holding at 50% (Home zone). Need a full battery?" with the two ways to get one. Retires after a few uses or a dismiss.
     private func holdHint(_ text: String) -> some View {
@@ -97,16 +151,21 @@ struct OverviewPage: View {
             Image(systemName: "info.circle.fill").foregroundStyle(model.accent)
             Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            // Same prominent glass as the hero's Top Up, so the two ways out of the limit read as real buttons.
-            Button { model.toggleTopUp() } label: { pill("Top Up now", "bolt.fill") }
-                .buttonStyle(.glassProminent).tint(model.accent)
-            Button { model.openReadyBy() } label: { pill("Set Ready by", "alarm.fill") }
-                .buttonStyle(.glassProminent).tint(.orange).disabled(model.calendar.enabled)
-            Button { model.holdHint.dismissed = true } label: { Image(systemName: "xmark").font(.callout.weight(.semibold)) }
-                .buttonStyle(.glass).buttonBorderShape(.circle).help("Don't show this again")
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    // Same prominent glass as the hero's Top Up, so the two ways out of the limit read as real buttons.
+                    Button { model.toggleTopUp() } label: { pill("Top Up now", "bolt.fill") }
+                        .buttonStyle(.liquidProminent).tint(model.accent)
+                    Button { model.openReadyBy() } label: { pill("Set Ready by", "alarm.fill") }
+                        .buttonStyle(.liquidProminent).tint(.orange).disabled(model.calendar.enabled)
+                    Button { model.holdHint.dismissed = true } label: { Image(systemName: "xmark").font(.callout.weight(.semibold)) }
+                        .buttonStyle(.liquid(.circle))
+                        .help("Don't show this again").accessibilityLabel("Dismiss hint")
+                }
+            }
         }
         .padding(.leading, 18).padding(.trailing, 10).padding(.vertical, 10)
-        .glassEffect(.regular.tint(model.accent.opacity(0.18)), in: .rect(cornerRadius: 22))
+        .liquidPanel(tint: model.accent, cornerRadius: 22)
         .settingAnchor("Holding hint")
     }
 
@@ -124,7 +183,7 @@ struct OverviewPage: View {
             TempSparkline(samples: model.tempTrend.samples, line: Double(resume)).frame(width: 130, height: 44)
         }
         .padding(.horizontal, 18).padding(.vertical, 12)
-        .glassEffect(.regular.tint(Color.orange.opacity(0.18)), in: .rect(cornerRadius: 22))
+        .liquidPanel(tint: .orange, cornerRadius: 22)
         .settingAnchor("Cooling down")
     }
 
@@ -138,10 +197,10 @@ struct OverviewPage: View {
                 Text(p.detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            Button { model.openReadyBy() } label: { pill("Edit", "pencil") }.buttonStyle(.glass).disabled(model.calendar.enabled)
+            Button { model.openReadyBy() } label: { pill("Edit", "pencil") }.buttonStyle(.liquid).disabled(model.calendar.enabled)
         }
         .padding(.leading, 18).padding(.trailing, 10).padding(.vertical, 10)
-        .glassEffect(.regular.tint((p.needsAttention ? Color.orange : model.accent).opacity(0.18)), in: .rect(cornerRadius: 22))
+        .liquidPanel(tint: p.needsAttention ? .orange : model.accent, cornerRadius: 22)
         .settingAnchor("Leaving soon")
     }
 
@@ -151,14 +210,16 @@ struct OverviewPage: View {
             Text(sug.question).fixedSize(horizontal: false, vertical: true)
             Text("Learned on this Mac from when you unplug. Nothing changes unless you accept; it sets up Ready by, which you can edit any time.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
-                Button { model.acceptHabit() } label: { pill("Accept", "checkmark") }.buttonStyle(.glassProminent).tint(.orange)
-                Button("Not now") { model.snoozeHabit() }.buttonStyle(.glass)
-                Button("Don't suggest this again") { model.dismissHabit() }.buttonStyle(.glass)
+            GlassEffectContainer(spacing: 10) {
+                HStack(spacing: 10) {
+                    Button { model.acceptHabit() } label: { pill("Accept", "checkmark") }.buttonStyle(.liquidProminent).tint(.orange)
+                    Button("Not now") { model.snoozeHabit() }.buttonStyle(.liquid)
+                    Button("Don't suggest this again") { model.dismissHabit() }.buttonStyle(.liquid)
+                }
             }
         }
-        .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular.tint(.orange.opacity(0.16)), in: .rect(cornerRadius: 24))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .liquidPanel(tint: .orange, cornerRadius: 24, padding: 18)
         .settingAnchor("Habit suggestions")
     }
 
@@ -173,7 +234,7 @@ struct OverviewPage: View {
             HStack(alignment: .firstTextBaseline) {
                 header("Recent changes", "What BalDente changed about charging, when, and why.")
                 Spacer()
-                if !all.isEmpty { Button("Clear") { model.clearActivity() }.buttonStyle(.glass).controlSize(.small) }
+                if !all.isEmpty { Button("Clear") { model.clearActivity() }.buttonStyle(.liquid).controlSize(.small) }
             }
             if all.isEmpty {
                 Text("Nothing yet. Zone switches, top-ups, heat pauses and helper problems will show up here.")
@@ -200,8 +261,8 @@ struct OverviewPage: View {
                             .buttonStyle(.link).font(.caption).padding(.top, 6)
                     }
                 }
-                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                .glassEffect(.regular, in: .rect(cornerRadius: 20))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .liquidPanel(cornerRadius: 20, padding: 16)
             }
         }
         .settingAnchor("Recent changes")
@@ -213,7 +274,8 @@ struct OverviewPage: View {
         let i = model.info
         return GlassEffectContainer(spacing: 12) {
           VStack(alignment: .leading, spacing: 12) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 12)], spacing: 12) {
+            // 6, 3 or 2 equal columns, so the six tiles always fill whole rows (no lone tile on a second row).
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: statColumns), spacing: 12) {
                 stat("Health", i?.healthPercent.map { "\($0)%" } ?? "–", "heart.fill")
                 stat("Cycles", i.map { "\($0.cycles)" } ?? "–", "arrow.triangle.2.circlepath")
                 stat("Temp", (status?.tempC ?? i?.tempC).map { String(format: "%.1f°", $0) } ?? "–", "thermometer.medium")
@@ -224,6 +286,7 @@ struct OverviewPage: View {
             }
             if let f = i?.flow { powerFlow(f) }
           }
+          .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { statsWidth = $0 }
         }
     }
 
@@ -249,8 +312,8 @@ struct OverviewPage: View {
                 if f.toBattery >= 0.05 { bar("To battery", f.toBattery, .green) }
             }
         }
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .liquidPanel(cornerRadius: 20, padding: 14)
         .settingAnchor("Power flow")
     }
 
@@ -261,6 +324,7 @@ struct OverviewPage: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(14)
         .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .glassRim(cornerRadius: 20)
     }
 
     // MARK: Quick controls
@@ -269,25 +333,28 @@ struct OverviewPage: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 14)], spacing: 14) {
             QuickCard("Travel mode", "airplane", .cyan,
                       model.travelUntil.map { "Holding 100% until \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "Hold 100% for 24 hours, then go back",
-                      action: { model.travelUntil = model.travelUntil == nil ? Date().addingTimeInterval(86400) : nil }) {
+                      action: {
+                          guard model.status != nil else { return }
+                          model.travelUntil = model.travelUntil == nil ? Date().addingTimeInterval(86400) : nil
+                      }) {
                 Toggle("", isOn: Binding(get: { model.travelUntil != nil }, set: { model.travelUntil = $0 ? Date().addingTimeInterval(86400) : nil }))
-                    .labelsHidden().toggleStyle(.switch).controlSize(.small).disabled(model.status == nil)
-            }
-            QuickCard("Ready by", "alarm.fill", .orange, readySubtitle) { model.readyByRequested = true; model.go(.charging, focus: "Ready by") }
+                    .labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .cyan)).controlSize(.small).disabled(model.status == nil)
+            }.settingAnchor("Travel mode")
+            QuickCard("Ready by", "alarm.fill", .orange, readySubtitle) { model.readyByRequested = true; model.go(.schedules, focus: "Ready by") }
             QuickCard("Heat Protection", "thermometer.high", .red,
                       s?.heatProtection == false ? "Off" : "Pauses charging above \(s?.heatLimit ?? HeatLimit.defaultLimit)°C",
                       action: { model.go(.charging, focus: "Heat Protection") }) {
                 Toggle("", isOn: Binding(get: { s?.heatProtection ?? true }, set: { model.cmd("heat \($0 ? "on" : "off")") }))
-                    .labelsHidden().toggleStyle(.switch).controlSize(.small).disabled(status == nil)
+                    .labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .red)).controlSize(.small).disabled(status == nil)
             }
             QuickCard("Low Power Mode", "leaf.fill", .green, "Reduces power use on battery",
                       action: { model.go(.charging, focus: "Low Power Mode") }) {
-                Toggle("", isOn: Binding(get: { s?.lowPower ?? false }, set: { model.cmd("lowpower \($0 ? "on" : "off")") }))
-                    .labelsHidden().toggleStyle(.switch).controlSize(.small).disabled(status == nil)
+                Toggle("", isOn: Binding(get: { s?.lowPower ?? false }, set: { model.setLowPowerMode($0) }))
+                    .labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .green)).controlSize(.small).disabled(status == nil)
             }
-            QuickCard("Calibration", "gauge.with.dots.needle.50percent", .purple, calibrationSubtitle) { model.go(.charging, focus: "Calibration") }
-            QuickCard("Menu bar icon", "macwindow.on.rectangle", .indigo, "Size, charging effect, what the ring shows") { model.go(.icon) }
-            QuickCard("Appearance", "paintpalette.fill", .pink, "Colors, animation, compact mode") { model.go(.appearance) }
+            QuickCard("Calibration", "gauge.with.dots.needle.50percent", .purple, calibrationSubtitle) { model.go(.schedules, focus: "Calibration") }
+            QuickCard("Menu bar icon", "macwindow.on.rectangle", .indigo, "Size, charging effect, what the ring shows") { model.go(.menuBar, menuBarTab: .icon) }
+            QuickCard("Appearance", "paintpalette.fill", .pink, "Colors, animation, compact mode") { model.go(.settings, settingsTab: .appearance) }
         }
     }
 
@@ -329,11 +396,11 @@ struct OverviewPage: View {
     private var footer: some View {
         HStack(spacing: 14) {
             Label(model.networks.first ?? "No network detected", systemImage: "wifi")
-                .font(.callout).padding(.horizontal, 12).padding(.vertical, 7).glassEffect(.regular, in: .capsule)
+                .font(.callout).padding(.horizontal, 12).padding(.vertical, 7).liquidPanel(cornerRadius: 99)
             if !model.locationAllowed {
                 Text("Allow Location to read Wi-Fi names and use saved places; the router address is used meanwhile.")
                     .font(.caption).foregroundStyle(.secondary)
-                Button("Open General") { model.go(.general, focus: "Location access") }.buttonStyle(.link).font(.caption)
+                Button("Open Settings") { model.go(.settings, settingsTab: .system, focus: "Location access") }.buttonStyle(.link).font(.caption)
             }
             Spacer()
             Menu {
@@ -380,10 +447,11 @@ struct QuickCard<Trailing: View>: View {
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
             }
         }
-        .padding(14).frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
-        .glassEffect(.regular.tint(tint.opacity(hover ? 0.22 : 0.12)), in: .rect(cornerRadius: 22))
+        .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
+        .liquidPanel(tint: hover ? tint : nil, cornerRadius: 20, padding: 14)
+        .scaleEffect(hover ? 1.015 : 1.0)
         .onHover { hover = $0 }
-        .animation(.easeOut(duration: 0.15), value: hover)
+        .animation(.spring(duration: 0.28, bounce: 0.3), value: hover)
     }
 }
 
@@ -420,14 +488,16 @@ struct NetworkSuggestionView: View {
                 Text(suggestion.question()).fixedSize(horizontal: false, vertical: true)
                 Text("Noticed on this Mac from networks you joined that no zone has. Nothing changes unless you add it.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 10) {
-                    addMenu.buttonStyle(.glassProminent).tint(.blue)
-                    Button("Not now") { model.snoozeNetworkHint() }.buttonStyle(.glass)
-                    Button("Not this network") { model.dismissNetworkHint() }.buttonStyle(.glass)
+                GlassEffectContainer(spacing: 10) {
+                    HStack(spacing: 10) {
+                        addMenu.buttonStyle(.glassProminent).tint(.blue)
+                        Button("Not now") { model.snoozeNetworkHint() }.buttonStyle(.liquid)
+                        Button("Not this network") { model.dismissNetworkHint() }.buttonStyle(.liquid)
+                    }
                 }
             }
-            .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(.regular.tint(.blue.opacity(0.14)), in: .rect(cornerRadius: 24))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .liquidPanel(tint: .blue, cornerRadius: 24, padding: 18)
         }
     }
 }

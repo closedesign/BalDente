@@ -91,7 +91,7 @@ public enum ChangeEvent: Equatable {
         case .helperOffline: return "BalDente's helper isn't answering"
         case .helperBack: return "Helper is back"
         case .chargeKeysOpened: return "macOS opened up charge-control keys"
-        case .macLimit(let blocked, let zone, _, _): return blocked ? "Raise macOS's charge limit for \(ChangeEvent.zoneName(zone))" : "macOS's charge limit can go back on"
+        case .macLimit(let blocked, let zone, _, _): return blocked ? "Raise macOS's charge limit for \(ChangeEvent.zoneName(zone))" : "Charge goal is within the macOS limit"
         case .automation(let what): return "Shortcut: \(what)"
         }
     }
@@ -117,13 +117,13 @@ public enum ChangeEvent: Equatable {
         case .heatSkipped(let percent, let limit):
             return "The battery is over \(limit) °C, but at \(percent)% it keeps charging so it can't run flat. Heat Protection pauses again above \(HeatLimit.chargeFloor)%."
         case .habitSuggested(let text), .networkSuggested(let text): return text
-        case .habitAccepted(let text): return "\(text) Change or turn it off on the Charging Tools page."
+        case .habitAccepted(let text): return "\(text) Change or turn it off on the Schedules page."
         case .task(let started, let kind, _):
             if started { return kind == "discharge" ? "The charger stays off until then." : "Drain to 15%, charge to 100%, rest an hour. Keep it plugged in." }
             return "Your normal limit applies again."
         case .calibrationDue(let days):
             let ago = days.map { "It has been \($0) days since your last calibration." } ?? "BalDente hasn't recorded a calibration yet."
-            return ago + " It keeps the percentage accurate. Start one on the Charging Tools page; keep the charger plugged in."
+            return ago + " It keeps the percentage accurate. Start one on the Schedules page; keep the charger plugged in."
         case .calibrationEnded(let done, let timedOut):
             if done { return "Your battery percentage should be more accurate now. Your normal limit applies again." }
             return timedOut ? "It didn't finish within \(Int(CalibrationRun.maxDuration / 3600)) hours, so it stopped. Keep the charger plugged in and try again." : "Your normal limit applies again."
@@ -132,10 +132,9 @@ public enum ChangeEvent: Equatable {
         case .helperBack: return "Charging limits are being applied again."
         case .macLimit(let blocked, let zone, let upper, let mac):
             if blocked {
-                let need = MacChargeLimit.neededSetting(for: upper)
-                return "\(ChangeEvent.zoneName(zone)) charges to \(upper)%, but macOS's charge limit is \(mac)% and would stop it there. In System Settings > Battery set the limit to \(need)%."
+                return MacChargeLimit.blockMessage(upper: upper, macLimit: mac) ?? "Check the limit in Battery Settings."
             }
-            return "\(ChangeEvent.zoneName(zone)) is at \(upper)% again. You can set macOS's charge limit back to \(mac)% in System Settings > Battery."
+            return "\(ChangeEvent.zoneName(zone)) can now charge to its \(upper)% goal within the macOS limit."
         case .chargeKeysOpened(let keys): return "The helper can now read \(keys.joined(separator: ", ")). They may let the Mac run from the charger while charging is paused; BalDente doesn't use them yet."
         case .automation: return "Started by a baldente:// link, such as from Apple Shortcuts."
         }

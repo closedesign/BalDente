@@ -107,7 +107,7 @@ struct CompactView: View {
                 HeatLimitField(value: s?.heatLimit ?? HeatLimit.defaultLimit, enabled: s?.heatProtection != false) {
                     model.cmd("heat \(s?.heatProtection ?? true ? "on" : "off") \($0)")
                 }
-                Toggle("Low Power Mode on battery", isOn: Binding(get: { s?.lowPower ?? false }, set: { model.cmd("lowpower \($0 ? "on" : "off")") }))
+                Toggle("Low Power Mode on battery", isOn: Binding(get: { s?.lowPower ?? false }, set: { model.setLowPowerMode($0) }))
             }
             Section("Discharge and calibration") {
                 HStack {
@@ -166,8 +166,8 @@ struct CompactView: View {
                 Text("Icon size, charging animation, network, Bluetooth, audio and status panel options live in the regular window.")
                     .font(.callout).foregroundStyle(.secondary)
                 HStack {
-                    Button("Menu Bar Icon…") { model.go(.icon); model.appearance.compact = false }
-                    Button("Battery Display…") { model.go(.battery); model.appearance.compact = false }
+                    Button("Menu Bar…") { model.go(.menuBar, menuBarTab: .icon); model.appearance.compact = false }
+                    Button("Battery Display…") { model.go(.menuBar, menuBarTab: .battery); model.appearance.compact = false }
                 }
             }
             Section {

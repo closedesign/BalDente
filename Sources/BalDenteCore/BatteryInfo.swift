@@ -12,6 +12,8 @@ public struct BatteryInfo {
     public var watts = 0.0
     public var tempC: Double?
     public var plugged = false
+    /// Whether the battery is taking charge right now (IOKit `IsCharging`). False on AC at macOS's own limit. Nil if not reported.
+    public var charging: Bool?
     /// What the battery's own gauge says, to compare with the percentage macOS shows. Nil when this Mac does not expose it.
     public var hardwarePercent: Int?
     public var flow: PowerFlow?
@@ -53,6 +55,7 @@ public struct BatteryInfo {
         i.volts = Double(int(d["Voltage"]) ?? 0) / 1000
         if let a = signed(d["Amperage"]) { i.watts = i.volts * Double(a) / 1000 }
         i.plugged = (d["ExternalConnected"] as? Bool) ?? false
+        i.charging = d["IsCharging"] as? Bool
         // Recent macOS reports the amperage as a magnitude; with nothing plugged in the battery can only be discharging.
         if !i.plugged, i.watts > 0 { i.watts = -i.watts }
         if let t = int(d["Temperature"]) { i.tempC = Double(t) / 100 }

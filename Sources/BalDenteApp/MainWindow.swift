@@ -10,6 +10,11 @@ struct MainWindow: View {
     @State private var width: CGFloat = 1180
     /// In a very small window the sidebar shows icons only; the magnifier or ⌘F expands it over the page.
     @State private var expanded = false
+    @State private var hoveredPage: SettingsPage?
+    @State private var sidebarTraveling = false
+    @Namespace private var sidebarNS
+    @State private var travelResetTask: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var iconOnly: Bool { width < 520 && !expanded }
     private var sidebarWidth: CGFloat { iconOnly ? 56 : width < 780 ? max(150, min(188, width * 0.4)) : 236 }
@@ -32,7 +37,10 @@ struct MainWindow: View {
         .animation(.easeOut(duration: 0.25), value: model.tourStep == nil)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0; if $0 >= 520 { expanded = false } }
         // ⌘F from anywhere in the window.
-        .background(Button("") { expanded = true; searchFocused = true }.keyboardShortcut("f", modifiers: .command).opacity(0).allowsHitTesting(false))
+        .background(Button("") {
+            if width < 520 { expanded = true }
+            DispatchQueue.main.async { searchFocused = true }
+        }.keyboardShortcut("f", modifiers: .command).opacity(0).allowsHitTesting(false))
     }
 
     // MARK: Sidebar
@@ -44,7 +52,7 @@ struct MainWindow: View {
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(Array(SettingsPage.groups.enumerated()), id: \.offset) { _, group in
                         VStack(alignment: .leading, spacing: 2) {
-                            if let t = group.title, iconOnly {
+                            if group.title != nil, iconOnly {
                                 Divider().padding(.horizontal, 8).padding(.vertical, 4)
                             } else if let t = group.title {
                                 Text(t.uppercased()).font(.system(size: 10, weight: .bold, design: .rounded)).tracking(1.4)
@@ -54,15 +62,18 @@ struct MainWindow: View {
                         }
                     }
                 }
+                .padding(.vertical, 2)
+                .animation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.28), value: model.page)
             }
             .scrollIndicators(.never)
+            .onChange(of: model.page) { _, _ in triggerSidebarTravel() }
             if !iconOnly { Text(versionLine).font(.caption2).foregroundStyle(.tertiary).padding(.horizontal, 10).lineLimit(1).minimumScaleFactor(0.6) }
         }
         .padding(.horizontal, iconOnly ? 6 : 12).padding(.top, 44).padding(.bottom, 14)
         .frame(width: sidebarWidth)
         .frame(maxHeight: .infinity)
-        .background(.ultraThinMaterial.opacity(0.7))
-        .overlay(alignment: .trailing) { Rectangle().fill(Color.primary.opacity(0.07)).frame(width: 1) }
+        .background(.ultraThinMaterial.opacity(0.55))
+        .overlay(alignment: .trailing) { Rectangle().fill(Color.primary.opacity(0.09)).frame(width: 1) }
     }
 
     private var versionLine: String {
@@ -71,8 +82,12 @@ struct MainWindow: View {
 
     @ViewBuilder private var searchField: some View {
         if iconOnly {
-            Button { expanded = true; searchFocused = true } label: { Image(systemName: "magnifyingglass").frame(maxWidth: .infinity) }
-                .buttonStyle(.plain).padding(.vertical, 7).glassEffect(.regular, in: .capsule).help("Search settings")
+            Button {
+                expanded = true
+                DispatchQueue.main.async { searchFocused = true }
+            } label: { Image(systemName: "magnifyingglass").frame(maxWidth: .infinity) }
+                .buttonStyle(.plain).padding(.vertical, 7).glassEffect(.regular.interactive(), in: .capsule)
+                .help("Search settings").accessibilityLabel("Search settings")
         } else { searchBar }
     }
 
@@ -96,22 +111,70 @@ struct MainWindow: View {
 
     private func sidebarRow(_ pg: SettingsPage) -> some View {
         let selected = model.page == pg && !searching
-        return Button { model.go(pg); if width < 520 { expanded = false } } label: {
+        let hovered = hoveredPage == pg && !selected
+        return Button {
+            if reduceMotion { model.go(pg) }
+            else { withAnimation(.spring(duration: 0.40, bounce: 0.28)) { model.go(pg) } }
+            if width < 520 { expanded = false }
+        } label: {
             HStack(spacing: 10) {
                 Image(systemName: pg.icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
                     .frame(width: 24, height: 24).background(pg.tint.gradient, in: .rect(cornerRadius: 6))
+                    .scaleEffect(hovered || selected ? 1.06 : 1.0)
                 if !iconOnly {
-                    Text(pg.rawValue).font(.system(.body, design: .rounded)).lineLimit(1).minimumScaleFactor(0.75)
+                    Text(pg.rawValue)
+                        .font(.system(.body, design: .rounded).weight(selected ? .semibold : .regular))
+                        .foregroundStyle(selected || hovered ? Color.primary : Color.primary.opacity(0.86))
+                        .lineLimit(1).minimumScaleFactor(0.75)
                     Spacer(minLength: 0)
                 }
             }
             .frame(maxWidth: .infinity, alignment: iconOnly ? .center : .leading)
             .padding(.horizontal, iconOnly ? 0 : 8).padding(.vertical, 5)
-            .background(selected ? AnyShapeStyle(Color.primary.opacity(0.14)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 10))
-            .contentShape(.rect(cornerRadius: 10))
+            .background {
+                if selected {
+                    selectionLens(pg)
+                } else if hovered {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(Color.primary.opacity(0.06))
+                }
+            }
+            .contentShape(.rect(cornerRadius: 11))
         }
         .buttonStyle(.plain)
+        .onHover { inside in
+            let next: SettingsPage? = inside ? pg : (hoveredPage == pg ? nil : hoveredPage)
+            if reduceMotion { hoveredPage = next }
+            else { withAnimation(.spring(duration: 0.22, bounce: 0.25)) { hoveredPage = next } }
+        }
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// The selected row's glass. One shared `matchedGeometryEffect` id, so changing page slides it to the new row
+    /// (stretching a little on the way) instead of fading; it sits behind the row, so the label stays readable.
+    private func selectionLens(_ pg: SettingsPage) -> some View {
+        RoundedRectangle(cornerRadius: 11, style: .continuous)
+            .fill(pg.tint.opacity(0.16))
+            .glassEffect(.regular, in: .rect(cornerRadius: 11))
+            .overlay {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.45), pg.tint.opacity(0.15)],
+                                                 startPoint: .top, endPoint: .bottom), lineWidth: 0.8)
+            }
+            .shadow(color: pg.tint.opacity(0.2), radius: 8, y: 2)
+            .scaleEffect(x: sidebarTraveling ? 0.97 : 1, y: sidebarTraveling ? 1.14 : 1)
+            .matchedGeometryEffect(id: "sidebarLens", in: sidebarNS)
+    }
+
+    private func triggerSidebarTravel() {
+        guard !reduceMotion else { return }
+        withAnimation(.spring(duration: 0.16, bounce: 0.35)) { sidebarTraveling = true }
+        travelResetTask?.cancel()
+        travelResetTask = Task {
+            try? await Task.sleep(for: .milliseconds(160))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(duration: 0.30, bounce: 0.32)) { sidebarTraveling = false }
+        }
     }
 
     // MARK: Detail
@@ -119,15 +182,22 @@ struct MainWindow: View {
     private var results: [SettingsItem] { SettingsSearch.rank(SettingsIndex.all, query: model.query) }
 
     private func open(_ item: SettingsItem) {
-        model.go(SettingsIndex.page(for: item), focus: item.anchor)
+        if reduceMotion { model.open(item) }
+        else { withAnimation(.spring(duration: 0.40, bounce: 0.28)) { model.open(item) } }
         searchFocused = false
     }
 
     private var detail: some View {
         VStack(spacing: 0) {
-            if searching { searchResults } else { pageView }
+            if searching {
+                searchResults.transition(.opacity.combined(with: .offset(y: 4)))
+            } else {
+                pageView.transition(.opacity.combined(with: .offset(y: 6)))
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(reduceMotion ? nil : .spring(duration: 0.34, bounce: 0.18), value: model.page)
+        .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.15), value: searching)
     }
 
     private var pageView: some View {
@@ -135,7 +205,8 @@ struct MainWindow: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(model.page.rawValue).font(.system(size: min(32, max(20, width / 22)), weight: .bold, design: .rounded)).lineLimit(2).minimumScaleFactor(0.6)
+                        Text(model.page.rawValue).font(.system(size: min(32, max(20, width / 22)), weight: .bold, design: .rounded))
+                            .tracking(-0.4).lineLimit(2).minimumScaleFactor(0.6)
                         Text(model.page.subtitle).font(.callout).foregroundStyle(.secondary)
                     }
                     PageBody(model: model, page: model.page)
@@ -146,8 +217,10 @@ struct MainWindow: View {
                 .environment(\.focusedSetting, model.tourStep == nil ? model.focus : nil)   // the tour draws its own highlight
             }
             .modifier(HelperBannerInset(model: model, show: needsHelper, pad: pad))
-            // Scroll to the setting a search jumped to, once the page has had a moment to lay out.
+            // Scroll to the setting a search jumped to, once the page or sub-tab has had a moment to lay out.
             .task(id: model.page) { await scroll(proxy) }
+            .onChange(of: model.menuBarTab) { _, _ in Task { await scroll(proxy) } }
+            .onChange(of: model.settingsTab) { _, _ in Task { await scroll(proxy) } }
             .onChange(of: model.focus) { _, f in if f != nil { Task { await scroll(proxy) } } }
         }
         .id(model.page)
@@ -202,7 +275,7 @@ private struct SearchResultRow: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(hover ? 0.12 : 0.06), in: .rect(cornerRadius: 16))
+            .liquidPanel(tint: hover ? .accentColor : nil, cornerRadius: 16)
             .contentShape(.rect(cornerRadius: 16))
         }
         .buttonStyle(.plain)
@@ -220,12 +293,11 @@ struct PageBody: View {
         switch page {
         case .overview: OverviewPage(model: model)
         case .zones: ZonesPage(model: model)
-        case .charging: ChargingPage(model: model)
+        case .charging: ChargingPage(model: model, section: .charging)
+        case .schedules: ChargingPage(model: model, section: .schedules)
         case .history: HistoryPage(model: model)
-        case .appearance: AppearancePage(model: model)
-        case .general: GeneralPage(model: model)
-        case .about: AboutPage(model: model)
-        case .icon, .battery, .network, .bluetooth, .audio, .panel: TrioPageView(model: model, system: model.system, page: page)
+        case .menuBar: TrioPageView(model: model, system: model.system)
+        case .settings: SettingsPageView(model: model)
         }
     }
 }
@@ -273,9 +345,9 @@ struct SetupBanner: View {
             Button { model.setUp() } label: {
                 pill(status != nil ? "Update Helper" : model.helperInstalled ? "Reinstall Helper" : "Install Helper", "arrow.down.circle.fill")
             }
-            .buttonStyle(.glassProminent).disabled(model.busy)
+            .buttonStyle(.liquidProminent).disabled(model.busy)
         }
-        .padding(18).glassEffect(.regular.tint((status == nil ? Color.red : .orange).opacity(0.28)), in: .rect(cornerRadius: 26))
+        .liquidPanel(tint: status == nil ? .red : .orange, cornerRadius: 24, padding: 18)
     }
 }
 

@@ -85,7 +85,7 @@ struct AuroraBackground: View {
     var style = "aurora"
     @Environment(\.colorScheme) private var scheme
     private var light: Bool { scheme == .light }
-    private var base: Color { light ? Color(red: 0.93, green: 0.94, blue: 0.98) : Color(red: 0.03, green: 0.03, blue: 0.08) }
+    private var base: Color { light ? Color(red: 0.984, green: 0.984, blue: 0.988) : Color(red: 0.031, green: 0.035, blue: 0.039) }
 
     var body: some View {
         Group {
@@ -196,6 +196,98 @@ private struct DriftingGlow: NSViewRepresentable {
                 }
                 layer?.addSublayer(g); blobs.append(g)
             }
+        }
+    }
+}
+
+/// Design tokens and plain hairline-bordered panel surfaces aligned with Liquid Glass UI guidelines:
+/// controls carry glass refraction while layout containers sit on clean translucent panels with 1 pt rims.
+enum LiquidStyle {
+    static let controlGap: CGFloat = 8
+    static let rowGap: CGFloat = 12
+    static let groupGap: CGFloat = 24
+    static let panelPadding: CGFloat = 18
+    static let panelCorner: CGFloat = 22
+    static let brandBlue = Color(red: 0.196, green: 0.569, blue: 1.0) // #3291FF
+
+    static func panelBackground(scheme: ColorScheme, tint: Color?) -> Color {
+        let base = scheme == .light ? Color.white.opacity(0.68) : Color.white.opacity(0.055)
+        return base
+    }
+
+    static func panelTint(scheme: ColorScheme, tint: Color?) -> Color {
+        guard let tint else { return .clear }
+        return tint.opacity(scheme == .light ? 0.08 : 0.10)
+    }
+
+    static func borderGradient(scheme: ColorScheme, tint: Color?) -> LinearGradient {
+        let top = scheme == .light ? Color.white.opacity(0.8) : Color.white.opacity(0.18)
+        let bottom = tint?.opacity(scheme == .light ? 0.18 : 0.20)
+            ?? (scheme == .light ? Color.black.opacity(0.09) : Color.white.opacity(0.06))
+        return LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom)
+    }
+}
+
+private struct LiquidPanelModifier: ViewModifier {
+    let tint: Color?
+    let cornerRadius: CGFloat
+    let padding: CGFloat?
+    @Environment(\.colorScheme) private var scheme
+    @State private var hoverPoint: UnitPoint?
+
+    func body(content: Content) -> some View {
+        let shaped = Group {
+            if let padding { content.padding(padding) } else { content }
+        }
+        shaped
+            .background {
+                ZStack {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(LiquidStyle.panelBackground(scheme: scheme, tint: tint))
+                    if tint != nil {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .fill(LiquidStyle.panelTint(scheme: scheme, tint: tint))
+                    }
+                    if let pt = hoverPoint {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .fill(
+                                RadialGradient(
+                                    colors: [(tint ?? Color.white).opacity(scheme == .light ? 0.14 : 0.09), .clear],
+                                    center: pt, startRadius: 4, endRadius: 220
+                                )
+                            )
+                            .allowsHitTesting(false)
+                    }
+                }
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(LiquidStyle.borderGradient(scheme: scheme, tint: tint), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            // Enter/exit only (a fixed top-left sheen), never per pointer move: that would invalidate the card on every mouse event.
+            .onHover { inside in hoverPoint = inside ? UnitPoint(x: 0.25, y: 0) : nil }
+    }
+}
+
+extension View {
+    /// Plain translucent layout panel with a 1 pt hairline rim ("glass on the controls, plain panels").
+    func liquidPanel(tint: Color? = nil, cornerRadius: CGFloat = LiquidStyle.panelCorner, padding: CGFloat? = nil) -> some View {
+        modifier(LiquidPanelModifier(tint: tint, cornerRadius: cornerRadius, padding: padding))
+    }
+
+    /// Crisp 1 pt specular hairline rim for small glass cards and interactive tiles.
+    func glassRim(cornerRadius: CGFloat, tint: Color? = nil) -> some View {
+        overlay {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.primary.opacity(0.18), (tint ?? Color.primary).opacity(0.06)],
+                        startPoint: .top, endPoint: .bottom
+                    ),
+                    lineWidth: 1
+                )
+                .allowsHitTesting(false)
         }
     }
 }

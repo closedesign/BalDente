@@ -7,28 +7,51 @@ import SwiftUI
 struct TrioPageView: View {
     @ObservedObject var model: Model
     @ObservedObject var system: SystemMonitor
-    let page: SettingsPage
     @State private var previewDark = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var p: Binding<TrioPrefs> { $model.trio }
+
+    private var activeTabTint: Color {
+        switch model.menuBarTab {
+        case .icon: .indigo
+        case .battery: .green
+        case .network, .bluetooth: .blue
+        case .audio: .teal
+        case .panel: .pink
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             IconPreviewCard(model: model, system: system, dark: $previewDark).tourAnchor("Menu bar preview")
-            Text("Live preview. Changes below show up here and in your menu bar immediately.").font(.callout).foregroundStyle(.secondary)
+            HStack(spacing: 16) {
+                Text("Live preview. Changes below show up here and in your menu bar immediately.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            LiquidSegmentedPicker(
+                options: MenuBarTab.allCases.map { ($0, $0.rawValue) },
+                selection: $model.menuBarTab,
+                tint: activeTabTint,
+                label: "Menu Bar section"
+            )
+            .frame(maxWidth: 660)
             MasonryLayout { content }
+                .id(model.menuBarTab.rawValue)
+                .transition(.opacity.combined(with: .offset(y: 6)))
         }
+        .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.18), value: model.menuBarTab)
     }
 
     @ViewBuilder private var content: some View {
-        switch page {
+        switch model.menuBarTab {
         case .icon: appIconPage
         case .battery: batteryPage
         case .network: networkPage
         case .bluetooth: bluetoothPage
         case .audio: audioPage
         case .panel: panelPage
-        default: EmptyView()
         }
     }
 
@@ -37,24 +60,38 @@ struct TrioPageView: View {
     @ViewBuilder private var appIconPage: some View {
         SettingsGroup("Status Icon") {
             SettingRow("macwindow", .indigo, "Show BalDente in", "Choose where the live status icon stays available.") {
-                Picker("", selection: p.placement) {
-                    Text("Menu Bar").tag(TrioPrefs.Placement.menuBar)
-                    Text("Dock").tag(TrioPrefs.Placement.dock)
-                    Text("Both").tag(TrioPrefs.Placement.both)
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 230)
+                LiquidSegmentedPicker(
+                    options: [
+                        (TrioPrefs.Placement.menuBar, "Menu Bar"),
+                        (TrioPrefs.Placement.dock, "Dock"),
+                        (TrioPrefs.Placement.both, "Both"),
+                    ],
+                    selection: p.placement,
+                    tint: .indigo,
+                    compact: true,
+                    label: "Show BalDente in"
+                )
+                .frame(width: 230)
             }
             if model.trio.placement == .menuBar {
                 Text("The Dock icon disappears after you close BalDente's windows.").font(.caption).foregroundStyle(.secondary)
             }
             SettingRow("arrow.up.left.and.arrow.down.right", .blue, "Icon size", "Menu bar render size, 16–36 pt. The Dock icon keeps its size.") {
-                ValueSlider(value: p.iconSize, range: 16...36, step: 1) { "\(Int($0)) pt" }
+                ValueSlider(value: p.iconSize, range: 16...36, step: 1, tint: .blue) { "\(Int($0)) pt" }
             }
             SettingRow("circle.circle", .purple, "Ring stroke width", "Line thickness of the ring in the menu bar and Dock icons.") {
-                Picker("", selection: p.stroke) {
-                    Text("Light").tag(TrioPrefs.Stroke.light)
-                    Text("Regular").tag(TrioPrefs.Stroke.regular)
-                    Text("Bold").tag(TrioPrefs.Stroke.bold)
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 230)
+                LiquidSegmentedPicker(
+                    options: [
+                        (TrioPrefs.Stroke.light, "Light"),
+                        (TrioPrefs.Stroke.regular, "Regular"),
+                        (TrioPrefs.Stroke.bold, "Bold"),
+                    ],
+                    selection: p.stroke,
+                    tint: .purple,
+                    compact: true,
+                    label: "Ring stroke width"
+                )
+                .frame(width: 230)
             }
         }
         SettingsGroup("Dock Icon") {
@@ -73,61 +110,61 @@ struct TrioPageView: View {
         SettingsGroup("Can't find the menu bar icon?") {
             Text("When the menu bar is crowded, the notch can hide icons. Hold ⌘ and drag the icon to the right, or hide system items you don't need, like Wi-Fi, Battery or Sound, since BalDente shows them.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button("Open Menu Bar Settings") { SystemPane.open(SystemPane.menuBar) }
+            Button("Open Menu Bar Settings") { SystemPane.open(SystemPane.menuBar) }.buttonStyle(.liquid)
         }
     }
 
     @ViewBuilder private var batteryPage: some View {
         SettingsGroup("Battery Display") {
-            SettingRow("percent", .green, "Show battery percentage", nil) { Toggle("", isOn: p.showPercentage).labelsHidden().toggleStyle(.switch) }
+            SettingRow("percent", .green, "Show battery percentage", nil) { Toggle("", isOn: p.showPercentage).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .green)) }
             SettingRow("bolt.fill", .green, "Show a bolt while charging",
                        "When enabled, the percentage becomes a bolt while charging. When plugged in but holding, the percentage shows.") {
-                Toggle("", isOn: p.showChargingIndicator).labelsHidden().toggleStyle(.switch)
+                Toggle("", isOn: p.showChargingIndicator).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .green))
             }
             SettingRow("sparkles", .yellow, "Menu bar charging effect",
                        "Animate the charging highlight in the menu bar. Stops when Reduce Motion is on.") {
-                Toggle("", isOn: p.menuBarChargingEffect).labelsHidden().toggleStyle(.switch)
+                Toggle("", isOn: p.menuBarChargingEffect).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .yellow))
             }
             SettingRow("dock.arrow.up.rectangle", .yellow, "Dock charging effect",
                        "Animate the charging highlight in the Dock icon. Both stop when Reduce Motion is on.") {
-                Toggle("", isOn: p.dockChargingEffect).labelsHidden().toggleStyle(.switch)
+                Toggle("", isOn: p.dockChargingEffect).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .yellow))
             }
             SettingRow("heart.fill", .red, "Charging bolt pulse",
                        "Turn off to keep the bolt at its usual size and color; the charging arc effect continues.") {
-                Toggle("", isOn: p.boltPulse).labelsHidden().toggleStyle(.switch)
+                Toggle("", isOn: p.boltPulse).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .red))
             }
             SettingRow("play.circle.fill", .orange, "Test charging animation", "Plays the animation without a charger. Turns off when BalDente quits.") {
-                Toggle("", isOn: $system.testCharging).labelsHidden().toggleStyle(.switch)
+                Toggle("", isOn: $system.testCharging).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .orange))
             }
             if system.reduceMotion {
                 Text("Reduce Motion is on in Accessibility settings, so the effect stays still.").font(.caption).foregroundStyle(.orange)
             }
             SettingRow("waveform.path", .teal, "Wave speed",
                        "How fast the charging animation runs: the glow, the heartbeat and the wave. 1× is the default; lower is slower.") {
-                ValueSlider(value: p.chargeWaveSpeed, range: 0.2...6, step: 0.1) { String(format: "%.1f×", $0) }
+                ValueSlider(value: p.chargeWaveSpeed, range: 0.2...6, step: 0.1, tint: .teal) { String(format: "%.1f×", $0) }
             }
             SettingRow("percent", .green, "Show percentage next to the icon while charging",
                        "Adds the battery level as text beside the icon while the ring shows the bolt.") {
-                Toggle("", isOn: p.showPercentWhileCharging).labelsHidden().toggleStyle(.switch)
+                Toggle("", isOn: p.showPercentWhileCharging).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .green))
             }
             SettingRow("clock", .mint, "Show time remaining", "Minutes to full or to empty as text next to the menu bar icon.") {
-                Toggle("", isOn: p.showTimeRemaining).labelsHidden().toggleStyle(.switch)
+                Toggle("", isOn: p.showTimeRemaining).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .mint))
             }
             SettingRow("textformat.size", .blue, "Percentage/bolt size", "The percentage and bolt share this size.") {
-                ValueSlider(value: p.symbolScale, range: 0.8...1.4, step: 0.05) { "\(Int(($0 * 100).rounded()))%" }
+                ValueSlider(value: p.symbolScale, range: 0.8...1.4, step: 0.05, tint: .blue) { "\(Int(($0 * 100).rounded()))%" }
             }
             SettingRow("wifi", .blue, "Show battery percentage in the connection position",
                        "Replaces the Wi-Fi or connection symbol. Independent of the top battery indicator.") {
-                Toggle("", isOn: p.percentInMiddle).labelsHidden().toggleStyle(.switch)
+                Toggle("", isOn: p.percentInMiddle).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .blue))
             }
             SettingRow("paintpalette.fill", .orange, "Color the arc by battery state",
                        "Low battery is red, Low Power Mode is yellow, and charging or connected power is green.") {
-                Toggle("", isOn: p.statusColors).labelsHidden().toggleStyle(.switch)
+                Toggle("", isOn: p.statusColors).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .orange))
             }
             SettingRow("exclamationmark.triangle.fill", .red, "Low battery threshold",
                        "Battery levels below this threshold are treated as low and shown in red.") {
                 ValueSlider(value: Binding(get: { Double(model.trio.lowThreshold) }, set: { model.trio.lowThreshold = Int($0) }),
-                            range: 5...50, step: 1) { "\(Int($0))%" }
+                            range: 5...50, step: 1, tint: .red) { "\(Int($0))%" }
             }
             SettingRow("circle.dotted.circle", .green, "Full ring level",
                        "The ring counts as full at this level. Useful because BalDente holds the battery below 100%.") {
@@ -138,7 +175,7 @@ struct TrioPageView: View {
                     }
                 } else {
                     ValueSlider(value: Binding(get: { Double(model.trio.fullLevel) }, set: { model.trio.fullLevel = Int($0) }),
-                                range: 50...100, step: 1) { "\(Int($0))%" }
+                                range: 50...100, step: 1, tint: .green) { "\(Int($0))%" }
                 }
             }
             if !model.trio.fullFollowsLimit {
@@ -159,21 +196,21 @@ struct TrioPageView: View {
             if model.trio.middleSlot == .inputSource {
                 SettingRow("exclamationmark.icloud", .orange, "Show network problems instead",
                            "When the Mac is offline, the middle slot shows the network state instead of the input source.") {
-                    Toggle("", isOn: p.networkProblemsOverInput).labelsHidden().toggleStyle(.switch)
+                    Toggle("", isOn: p.networkProblemsOverInput).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .orange))
                 }
             }
             SettingRow("arrow.up.left.and.arrow.down.right", .blue, "Wi-Fi icon size", "Scales the network icon inside the ring from 100% to 180%.") {
-                ValueSlider(value: p.wifiScale, range: 1...1.8, step: 0.05) { "\(Int(($0 * 100).rounded()))%" }
+                ValueSlider(value: p.wifiScale, range: 1...1.8, step: 0.05, tint: .blue) { "\(Int(($0 * 100).rounded()))%" }
             }
         }
         SettingsGroup("Connection Icon Style") {
             Text("When on, that connection uses the standard Wi-Fi signal icon instead of its own mark.").font(.callout).foregroundStyle(.secondary)
-            SettingRow("cable.connector", .gray, "Use Wi-Fi icon for Ethernet", nil) { Toggle("", isOn: p.wifiIconForEthernet).labelsHidden().toggleStyle(.switch) }
-            SettingRow("personalhotspot", .green, "Use Wi-Fi icon for Personal Hotspot", nil) { Toggle("", isOn: p.wifiIconForHotspot).labelsHidden().toggleStyle(.switch) }
+            SettingRow("cable.connector", .gray, "Use Wi-Fi icon for Ethernet", nil) { Toggle("", isOn: p.wifiIconForEthernet).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .blue)) }
+            SettingRow("personalhotspot", .green, "Use Wi-Fi icon for Personal Hotspot", nil) { Toggle("", isOn: p.wifiIconForHotspot).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .green)) }
         }
         SettingsGroup("Panel") {
             SettingRow("number.square", .indigo, "Show local IP address", "Shows this Mac's private LAN address on the network row.") {
-                Toggle("", isOn: p.showLocalIP).labelsHidden().toggleStyle(.switch)
+                Toggle("", isOn: p.showLocalIP).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .indigo))
             }
         }
     }
@@ -182,11 +219,11 @@ struct TrioPageView: View {
         SettingsGroup("Bluetooth Audio") {
             SettingRow("headphones", .blue, "Replace the network icon with a Bluetooth device icon",
                        "While audio plays through Bluetooth, the Wi-Fi icon becomes the device's icon in blue.") {
-                Toggle("", isOn: p.bluetoothReplacesNetwork).labelsHidden().toggleStyle(.switch)
+                Toggle("", isOn: p.bluetoothReplacesNetwork).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .blue))
             }
             SettingRow("exclamationmark.triangle", .orange, "Let network errors take priority",
                        "Connection errors and offline states keep the network icon instead of the Bluetooth icon.") {
-                Toggle("", isOn: p.networkErrorsFirst).labelsHidden().toggleStyle(.switch)
+                Toggle("", isOn: p.networkErrorsFirst).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .orange))
             }
             SettingRow("airpods", .blue, "Bluetooth audio icon", "Automatic follows the current Bluetooth audio device.") {
                 Picker("", selection: p.bluetoothGlyph) {
@@ -199,19 +236,19 @@ struct TrioPageView: View {
                 }.labelsHidden().frame(width: 180)
             }
             SettingRow("arrow.up.left.and.arrow.down.right", .blue, "Bluetooth icon size", "Scales the Bluetooth icon inside the ring from 100% to 180%.") {
-                ValueSlider(value: p.bluetoothScale, range: 1...1.8, step: 0.05) { "\(Int(($0 * 100).rounded()))%" }
+                ValueSlider(value: p.bluetoothScale, range: 1...1.8, step: 0.05, tint: .blue) { "\(Int(($0 * 100).rounded()))%" }
             }
             SettingRow("speaker.wave.2.fill", .blue, "Use blue for Bluetooth volume",
                        "The volume dots or arc turn blue while audio plays through Bluetooth.") {
-                Toggle("", isOn: p.bluetoothBlueVolume).labelsHidden().toggleStyle(.switch)
+                Toggle("", isOn: p.bluetoothBlueVolume).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .blue))
             }
         }
         SettingsGroup("Status Panel List") {
             SettingRow("battery.75percent", .green, "Show Bluetooth battery levels", "Shows battery levels for connected devices that report them.") {
-                Toggle("", isOn: p.bluetoothBattery).labelsHidden().toggleStyle(.switch)
+                Toggle("", isOn: p.bluetoothBattery).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .green))
             }
             SettingRow("power", .gray, "Show Bluetooth power control", "Adds a Bluetooth on/off switch to the status panel.") {
-                Toggle("", isOn: p.bluetoothPowerButton).labelsHidden().toggleStyle(.switch).disabled(!BluetoothPower.available)
+                Toggle("", isOn: p.bluetoothPowerButton).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .blue)).disabled(!BluetoothPower.available)
             }
             SettingRow("list.number", .gray, "Maximum visible Bluetooth devices", "How many devices appear before Show all.") {
                 Stepper("\(model.trio.bluetoothVisible)", value: p.bluetoothVisible, in: 1...12).monospacedDigit()
@@ -222,10 +259,17 @@ struct TrioPageView: View {
     @ViewBuilder private var audioPage: some View {
         SettingsGroup("Volume Indicator Style") {
             SettingRow("circle.grid.3x3.fill", .teal, "Display style", "Show volume as four dots or a continuous bottom arc.") {
-                Picker("", selection: p.volumeStyle) {
-                    Text("Dots").tag(TrioPrefs.VolumeStyle.dots)
-                    Text("Arc").tag(TrioPrefs.VolumeStyle.arc)
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 160)
+                LiquidSegmentedPicker(
+                    options: [
+                        (TrioPrefs.VolumeStyle.dots, "Dots"),
+                        (TrioPrefs.VolumeStyle.arc, "Arc"),
+                    ],
+                    selection: p.volumeStyle,
+                    tint: .teal,
+                    compact: true,
+                    label: "Display style"
+                )
+                .frame(width: 160)
             }
         }
         SettingsGroup("Display Rules") {
@@ -236,10 +280,10 @@ struct TrioPageView: View {
         }
         SettingsGroup("Panel Scrolling") {
             SettingRow("scroll", .teal, "Adjust volume by scrolling", "Scroll over the volume slider in the status panel to change the volume.") {
-                Toggle("", isOn: p.scrollAdjustsVolume).labelsHidden().toggleStyle(.switch)
+                Toggle("", isOn: p.scrollAdjustsVolume).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .teal))
             }
             SettingRow("arrow.up.arrow.down", .teal, "Natural scrolling", "When on, scrolling up always turns the volume up. When off, it follows the system scroll direction.") {
-                Toggle("", isOn: p.naturalScroll).labelsHidden().toggleStyle(.switch).disabled(!model.trio.scrollAdjustsVolume)
+                Toggle("", isOn: p.naturalScroll).labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .teal)).disabled(!model.trio.scrollAdjustsVolume)
             }
         }
     }
@@ -257,12 +301,17 @@ struct TrioPageView: View {
                         Spacer()
                         Toggle("", isOn: Binding(get: { !model.trio.hiddenSections.contains(s) },
                                                  set: { if $0 { model.trio.hiddenSections.remove(s) } else { model.trio.hiddenSections.insert(s) } }))
-                            .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                            .labelsHidden().toggleStyle(LiquidSwitchStyle()).controlSize(.small)
                     }
+                    .frame(height: 32)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                 }
                 .onMove { model.trio.sections.move(fromOffsets: $0, toOffset: $1) }
             }
-            .frame(height: CGFloat(model.trio.sections.count) * 34 + 12)
+            .environment(\.defaultMinListRowHeight, 32)
+            .frame(height: CGFloat(model.trio.sections.count) * 32 + 2)
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .scrollDisabled(true)
             .clipShape(.rect(cornerRadius: 8))
         }
@@ -285,8 +334,8 @@ struct SettingsGroup<Content: View>: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.headline)
             VStack(alignment: .leading, spacing: 4) { content }
-                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 12))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .liquidPanel(cornerRadius: 18, padding: 16)
         }
         .settingAnchor(title)
     }
@@ -370,11 +419,12 @@ struct ValueSlider: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let step: Double
+    var tint: Color = LiquidStyle.brandBlue
     let label: (Double) -> String
 
     var body: some View {
-        HStack {
-            Slider(value: $value, in: range, step: step).frame(width: 170)
+        HStack(spacing: 10) {
+            LiquidSlider(value: $value, range: range, step: step, tint: tint, height: 22).frame(width: 170)
             Text(label(value)).monospacedDigit().foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
         }
     }
@@ -382,11 +432,12 @@ struct ValueSlider: View {
 
 /// The fake menu bar at the top of Settings, showing the real icon (animated while charging).
 struct IconPreviewCard: View {
+    private static let dayFormatter: DateFormatter = { let f = DateFormatter(); f.dateFormat = "EEE MMM d"; return f }()
+    private static let timeFormatter: DateFormatter = { let f = DateFormatter(); f.timeStyle = .short; f.dateStyle = .none; return f }()
+
     /// "Sun Oct 25 16:46", the way the menu bar clock reads (day names follow the system language, 12 or 24 hour follows the system).
     private static func clock(_ d: Date) -> String {
-        let day = DateFormatter(); day.dateFormat = "EEE MMM d"
-        let time = DateFormatter(); time.timeStyle = .short; time.dateStyle = .none
-        return day.string(from: d) + "  " + time.string(from: d)
+        dayFormatter.string(from: d) + "  " + timeFormatter.string(from: d)
     }
 
     @ObservedObject var model: Model
@@ -443,7 +494,7 @@ struct IconPreviewCard: View {
             .foregroundStyle(dark ? Color.white : Color.black)
             .padding(.horizontal, 14).frame(height: max(30, iconSize + 8))
             .background(dark ? Color.black.opacity(0.72) : Color.white.opacity(0.72), in: .rect(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(dark ? 0.10 : 0.35)))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(dark ? 0.14 : 0.10)))
             Button { dark.toggle() } label: { Label(dark ? "Dark menu bar" : "Light menu bar", systemImage: dark ? "moon.fill" : "sun.max.fill").font(.caption) }
                 .buttonStyle(.borderless).foregroundStyle(.secondary).help("Toggle menu bar dark/light preview")
         }
@@ -568,7 +619,7 @@ struct ShortcutRecorder: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
             HStack {
-                Text(recording ? "Type shortcut…" : hotKey?.display ?? "Not set")
+                Text(recording ? "Type shortcut…" : hotKey?.display ?? "Not set").lineLimit(1).fixedSize()
                     .monospaced().padding(.horizontal, 10).padding(.vertical, 4)
                     .background(.quaternary, in: .rect(cornerRadius: 6))
                 Button(recording ? "Cancel" : "Record") { recording ? stop() : start() }

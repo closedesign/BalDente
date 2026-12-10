@@ -148,19 +148,26 @@ struct ZoneTile: View {
                 Text("resume at \(zone.lower)%").font(.system(.callout, design: .rounded)).foregroundStyle(.secondary)
                 Spacer()
                 Button(action: onEdit) { Image(systemName: "slider.horizontal.3") }
-                    .buttonStyle(.glass).buttonBorderShape(.circle)
+                    .buttonStyle(.liquid(.circle))
+                    .help("Edit \(zone.name)")
+                    .accessibilityLabel("Edit \(zone.name)")
             }
         }
         .padding(18)
         .frame(width: 210, height: 236, alignment: .topLeading)
         .contentShape(.rect(cornerRadius: 34))
         .glassEffect(.regular.tint(Theme.accent(zone.name).opacity(active ? 0.5 : 0.14)).interactive(), in: .rect(cornerRadius: 34))
+        .glassRim(cornerRadius: 34, tint: Theme.accent(zone.name))
         .shadow(color: Theme.accent(zone.name).opacity(hover || active ? 0.45 : 0), radius: hover ? 34 : 20, y: 14)
         .scaleEffect(hover ? 1.06 : 1)
         .animation(.spring(duration: 0.4, bounce: 0.3), value: hover)
         .animation(.smooth, value: active)
         .onHover { hover = $0 }
         .onTapGesture(perform: onSelect)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("\(zone.name) zone, limit \(zone.upper)%, resume at \(zone.lower)%\(active ? ", active" : "")")
+        .accessibilityAction { onSelect() }
     }
 }
 
@@ -176,9 +183,14 @@ struct AddTile: View {
         .frame(width: 210, height: 236)
         .contentShape(.rect(cornerRadius: 34))
         .glassEffect(.clear.interactive(), in: .rect(cornerRadius: 34))
+        .glassRim(cornerRadius: 34)
         .scaleEffect(hover ? 1.06 : 1)
         .animation(.spring(duration: 0.4, bounce: 0.3), value: hover)
         .onHover { hover = $0 }
         .onTapGesture(perform: action)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("New Zone")
+        .accessibilityAction { action() }
     }
 }

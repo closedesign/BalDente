@@ -26,15 +26,16 @@
 
 <table>
   <tr>
-    <td><img src="docs/images/overview.png" alt="Overview: battery ring, stats and quick controls"></td>
-    <td><img src="docs/images/charging.png" alt="Charging Tools: Ready by, thermometer heat limit, discharge and calibration"></td>
-  </tr>
-  <tr>
+    <td><img src="docs/images/overview.png" alt="Overview: battery ring, stats, Top Up and quick controls"></td>
     <td><img src="docs/images/zones.png" alt="Zones: charge limits that follow your Wi-Fi and saved places"></td>
-    <td><img src="docs/images/history.png" alt="Battery History: health advisor and charts"></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/images/battery-display.png" alt="Battery Display: live menu bar preview and charging effect settings"></td>
+    <td><img src="docs/images/charging.png" alt="Charging: heat protection, the read-only macOS charge limit, Sailing, Low Power Mode and MagSafe LED"></td>
+    <td><img src="docs/images/schedules.png" alt="Schedules: Ready by, Calendar Ready by, discharge, calibration and sleep"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/history.png" alt="Battery History: health advisor, time above 80% and charts"></td>
+    <td><img src="docs/images/battery-display.png" alt="Menu Bar: live menu bar preview with the Battery tab's display and charging effect settings"></td>
   </tr>
 </table>
 
@@ -69,7 +70,7 @@ A **zone** is a charge limit that switches on by itself, based on where you are:
 BalDente's menu bar icon combines **battery, network and volume in a single icon**, the idea popularized by
 [Status Trio](https://github.com/lingyired/status-trio) by lingyired (Apache-2.0). BalDente's icon design and settings are modeled on it, drawn with BalDente's own code,
 and credited in [NOTICE](NOTICE). The difference is what's behind it: it is also your battery charge limiter, so **one app replaces both**,
-with a charging wave animation, percentage and time remaining beside the icon, and a status panel for Wi-Fi, Bluetooth and audio.
+with a charging wave animation, percentage and time remaining beside the icon, and a status panel for Wi-Fi (with a list of nearby networks that opens System Settings > Wi-Fi when you pick one), Bluetooth and audio.
 (BalDente is not affiliated with Status Trio.)
 
 ![BalDente's live menu bar preview, laid out like the real macOS menu bar](docs/images/menubar-preview.png)
@@ -84,7 +85,7 @@ four dots at the bottom are the volume.
 **Charging control**
 - Charge limit applied by a small root helper through the SMC. By default charging resumes one point under the limit; turn on **Sailing** (Charging page, off by default) to use a separate, lower resume level per zone (hysteresis). Pausing charging cuts the charger on current Macs, so a wide band runs the Mac from the battery.
 - **macOS Charge Limit:** macOS can hold 80, 85, 90 or 95% itself and run the Mac from the charger. BalDente reads your setting from
-  System Settings > Battery automatically (or you can pick a step by hand), and zones at that limit are left to macOS; it reminds you to raise it when a zone needs more. Zones below it still use BalDente.
+  System Settings > Battery automatically. macOS holds zones that match its limit, and BalDente holds lower zones. If a zone or top-up needs more, BalDente shows the macOS cap and how to continue.
 - **Keep charging while busy:** when the Mac is working hard and the battery has only just reached its limit, the charger stays on for up to 2 more points (on by default, Charging page).
 - **On battery while plugged in:** History shows the hours each day the charger was cut at your limit, so you can see what a limit costs on this Mac.
 - **Drag the ring:** on Overview, drag the markers on the battery ring to set where charging stops (and where it resumes, with Sailing on),
@@ -97,10 +98,11 @@ four dots at the bottom are the volume.
   limit is active, you get a notification instead of finding out at the door. Within a day of leaving, Overview shows when charging
   will start, or why it won't (wrong zone, not plugged in).
 - **Travel time:** tell Ready by when you must *arrive* and how long the trip takes; it finishes charging when you leave. Overview's
-  "Leaving" card also warns if the battery is too hot for the top-up to run.
+  "Leaving" card also warns if the battery is too hot for the top-up to run, or if the macOS Charge Limit is below your target.
 - **Schedule:** run Top Up, Discharge, Calibration or Low Power Mode on a schedule (daily, weekdays, weekly, every two weeks, monthly,
   yearly, once), with catch-up for a Mac that was asleep and a history of what ran. Needs the charger in and the Mac not shut down.
-- **Sleep:** stop charging as the Mac goes to sleep, and/or keep it awake only until it reaches the limit.
+- **Sleep:** stop charging as the Mac goes to sleep, and/or keep it awake only until it reaches the limit
+  (or until macOS's own limit stops charging). The sleep cut is skipped in Travel Mode and when macOS's limit is holding the charge.
 - **Automatic Discharge:** when your limit drops below the battery, drain to it on its own.
 - **MagSafe LED (experimental):** green at the limit, orange while charging, or pick your own colour for each state, on Macs that expose the LED.
 - **Gauge and Power flow:** the battery's own percentage next to macOS's, and watts from charger and battery to the Mac.
@@ -109,7 +111,7 @@ four dots at the bottom are the volume.
 - **Calendar Ready by:** reads your next timed event (Calendar access, event start time only) and gets you full a set time before.
 - **Habit suggestions:** learns when you usually unplug, per weekday, and suggests a Ready by plan ("You usually unplug around 8:10
   on weekdays. Charge to 100% by 8:00?"). It only suggests: nothing changes until you tap Accept. The last 8 weeks of unplug times
-  stay on your Mac, and you can turn it off or clear them in General. Answer straight from the notification (Accept / Not now).
+  stay on your Mac, and you can turn it off or clear them in Settings > Alerts & Habits. Answer straight from the notification (Accept / Not now).
 - **Zone suggestions:** notices a Wi-Fi network you join regularly that no zone has ("You're on “CafeNet” most Tue, Thu") and
   offers to add it to a zone or make a new one. Suggest only, on-device, last 4 weeks.
 - **Heat Protection:** pauses charging when the battery gets hot (never below 20%, so a hot day can't run it flat; Recent changes says when it charges anyway). While it holds, the Overview charts the temperature and estimates when charging resumes. Limit from 30 to 60 °C, default 35 °C, set with a thermometer
@@ -132,7 +134,7 @@ four dots at the bottom are the volume.
   finishing, heat protection, accepted habit plans, Top Up, Travel mode, discharge and calibration, and a helper that stopped
   answering. Mute any kind separately.
 - **Recent changes** on Overview lists what changed, when and why, and survives restarts.
-- A short, skippable **guided tour** on first launch that spotlights each control in the real window (replay it from General, About
+- A short, skippable **guided tour** on first launch that spotlights each control in the real window (replay it from Settings > Data & Reset, About
   or the Help menu), and a **What's New** sheet after each update. Tour steps can do the thing they describe: allow Location,
   add your current Wi-Fi to Home in one click, or open the menu bar panel.
 
@@ -152,13 +154,14 @@ four dots at the bottom are the volume.
 **Look and feel**
 - Background follows the active zone, or pick one of 20 color presets, or choose your own colors, in four styles (Aurora, Gradient, Spotlight, Midnight); optional animation; Light, Dark or System window theme.
 - **Compact mode:** a dense standard Mac layout in a small window. The regular window resizes down to about 640 x 470.
-- **Search settings** with ⌘F: type a word and jump to (and highlight) the setting.
+- **Seven pages, grouped by task:** Overview, Zones, Charging (how the limit is held), Schedules (Ready by, calendar, discharge, calibration, sleep, repeating tasks), Battery History, Menu Bar (icon and status panel tabs) and Settings (Appearance, System, Alerts & Habits, Data & Reset, About).
+- **Search settings** with ⌘F: type a word and jump to (and highlight) the setting, on the right tab.
 - Launch at login, status refresh interval, smart notifications (battery health drops),
   export and import all your settings, reset icon and panel settings.
 - Command line tool: `baldente status | limit <upper> <lower> | enable | disable`.
 
 **Updates**
-- **Check for updates** button in General plus an optional daily automatic check (one request to GitHub; it only tells you, never installs).
+- **Check for updates** button in Settings > About plus an optional daily automatic check (one request to GitHub; it only tells you, never installs).
   **Install** (when the release has a DMG) downloads, verifies and swaps the app for you. After an update it confirms your settings
   are unchanged, and keeps the last five settings backups with a Restore button, all under About.
   Updating keeps your zones, limits, Ready by and appearance. **What's New** under About lists the changes in every version.

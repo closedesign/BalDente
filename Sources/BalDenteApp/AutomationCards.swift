@@ -10,12 +10,12 @@ struct SleepCard: View {
     var body: some View {
         CardShell("Sleep", "moon.zzz.fill", .indigo) {
             Toggle("Stop charging when sleeping", isOn: Binding(get: { s?.stopWhenSleeping ?? false },
-                   set: { model.cmd("sleepstop \($0 ? "on" : "off")") })).toggleStyle(.switch).disabled(model.status == nil || model.helperOutdated)
+                   set: { model.cmd("sleepstop \($0 ? "on" : "off")") })).toggleStyle(LiquidSwitchStyle(tint: .indigo)).disabled(model.status == nil || model.helperOutdated)
                 .settingAnchor("Stop charging when sleeping")
             Text("Cuts the charger as the Mac goes to sleep, so it can't creep past your limit overnight. The battery drifts down slowly while asleep, and it isn't done below \(LimiterState.sleepFloor)%.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Toggle("Stay awake until the limit", isOn: Binding(get: { s?.stayAwake ?? false },
-                   set: { model.cmd("stayawake \($0 ? "on" : "off")") })).toggleStyle(.switch).disabled(model.status == nil || model.helperOutdated)
+                   set: { model.cmd("stayawake \($0 ? "on" : "off")") })).toggleStyle(LiquidSwitchStyle(tint: .indigo)).disabled(model.status == nil || model.helperOutdated)
                 .settingAnchor("Stay awake until the limit")
             Text("Keeps the Mac awake (lid closed is fine) only while it charges toward the limit, then lets it sleep. Unplugging ends it.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -28,10 +28,15 @@ struct LEDCard: View {
 
     var body: some View {
         CardShell("MagSafe LED", "light.beacon.max.fill", .green) {
-            Picker("", selection: Binding(get: { model.status?.state.led ?? .system }, set: { model.cmd("led \($0.rawValue)") })) {
-                ForEach(MagSafeLED.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented).labelsHidden().disabled(model.status == nil || model.helperOutdated)
+            LiquidSegmentedPicker(
+                options: MagSafeLED.allCases.map { ($0, $0.title) },
+                selection: Binding(get: { model.status?.state.led ?? .system }, set: { model.cmd("led \($0.rawValue)") }),
+                tint: .green,
+                compact: true,
+                label: "MagSafe LED"
+            )
+            .disabled(model.status == nil || model.helperOutdated)
+            .opacity(model.status == nil || model.helperOutdated ? 0.5 : 1)
             if model.status?.state.led == .custom, let st = model.status?.state {
                 colorRow("At the limit", st.ledAtLimit) { model.cmd("led custom \($0.rawValue) \(st.ledCharging.rawValue)") }
                 colorRow("While charging", st.ledCharging) { model.cmd("led custom \(st.ledAtLimit.rawValue) \($0.rawValue)") }
@@ -68,7 +73,7 @@ struct ScheduleCard: View {
             ForEach(tasks) { t in
                 HStack(spacing: 8) {
                     Toggle("", isOn: Binding(get: { t.enabled }, set: { model.cmd("task enable \(t.id) \($0 ? "on" : "off")") }))
-                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        .labelsHidden().toggleStyle(LiquidSwitchStyle(tint: .teal)).controlSize(.small)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(t.summary).font(.callout.weight(.semibold)).lineLimit(2)
                         if let n = t.nextRun(after: Date()) {
@@ -76,15 +81,25 @@ struct ScheduleCard: View {
                         }
                     }
                     Spacer(minLength: 4)
-                    Button { editing = t } label: { Image(systemName: "pencil") }.buttonStyle(.glass).buttonBorderShape(.circle)
-                    Button { model.cmd("task remove \(t.id)") } label: { Image(systemName: "trash") }.buttonStyle(.glass).buttonBorderShape(.circle)
+                    GlassEffectContainer(spacing: 8) {
+                        HStack(spacing: 8) {
+                            Button { editing = t } label: { Image(systemName: "pencil") }
+                                .buttonStyle(.liquid(.circle))
+                                .help("Edit task").accessibilityLabel("Edit \(t.summary)")
+                            Button { model.cmd("task remove \(t.id)") } label: { Image(systemName: "trash") }
+                                .buttonStyle(.liquid(.circle))
+                                .help("Delete task").accessibilityLabel("Delete \(t.summary)")
+                        }
+                    }
                 }
             }
-            HStack {
-                Button { editing = Self.template() } label: { pill("Add Task", "plus") }
-                    .buttonStyle(.glass).disabled(model.status == nil || model.helperOutdated || tasks.count >= ScheduledTask.maxCount)
-                if let log = model.status?.state.taskLog, !log.isEmpty {
-                    Button { showHistory.toggle() } label: { pill("History", "clock.arrow.circlepath") }.buttonStyle(.glass)
+            GlassEffectContainer(spacing: 10) {
+                HStack(spacing: 10) {
+                    Button { editing = Self.template() } label: { pill("Add Task", "plus") }
+                        .buttonStyle(.liquid).disabled(model.status == nil || model.helperOutdated || tasks.count >= ScheduledTask.maxCount)
+                    if let log = model.status?.state.taskLog, !log.isEmpty {
+                        Button { showHistory.toggle() } label: { pill("History", "clock.arrow.circlepath") }.buttonStyle(.liquid)
+                    }
                 }
             }
             if showHistory, let log = model.status?.state.taskLog {
@@ -125,14 +140,14 @@ struct TaskEditor: View {
             Picker("Repeat", selection: $task.repeats) { ForEach(ScheduledTask.Repeat.allCases, id: \.self) { Text($0.title).tag($0) } }
             DatePicker("Starting", selection: $task.anchor, displayedComponents: .date)
             DatePicker("At", selection: time, displayedComponents: .hourAndMinute)
-            Toggle("Catch up if the Mac was asleep", isOn: $task.catchUp).toggleStyle(.switch)
+            Toggle("Catch up if the Mac was asleep", isOn: $task.catchUp).toggleStyle(LiquidSwitchStyle(tint: .teal))
             if let n = task.nextRun(after: Date()) {
                 Text("Next run: \(n.formatted(date: .complete, time: .shortened))").font(.caption).foregroundStyle(.secondary)
             }
             HStack {
-                Button("Cancel") { dismiss() }.buttonStyle(.glass)
+                Button("Cancel") { dismiss() }.buttonStyle(.liquid)
                 Spacer()
-                Button("Save") { model.cmd(task.wire); dismiss() }.buttonStyle(.glassProminent)
+                Button("Save") { model.cmd(task.wire); dismiss() }.buttonStyle(.liquidProminent)
             }
         }
         .padding(28).frame(width: 440).presentationBackground(.ultraThinMaterial)
@@ -152,8 +167,8 @@ struct CardShell<C: View>: View {
             content
             Spacer(minLength: 0)
         }
-        .padding(18).frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
-        .glassEffect(.regular.tint(tint.opacity(0.14)), in: .rect(cornerRadius: 26))
+        .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
+        .liquidPanel(tint: tint, cornerRadius: 24, padding: 18)
         .settingAnchor(title)
     }
 }

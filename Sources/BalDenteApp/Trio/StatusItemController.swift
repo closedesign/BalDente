@@ -56,7 +56,7 @@ final class StatusItemController: NSObject {
 
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in hotKeyPressed?(); return noErr }, 1, &spec, nil, nil)
-        hotKeyPressed = { DispatchQueue.main.async { [weak self] in self?.togglePanel() } }
+        hotKeyPressed = { [weak self] in DispatchQueue.main.async { self?.togglePanel() } }
         apply()
         // Nothing publishes between launch and the first poll, so draw now; otherwise the icon stays blank
         // (and a charge already in progress doesn't animate) until something changes.
@@ -314,11 +314,11 @@ final class StatusItemController: NSObject {
     @objc private func menuTopUp() { model.toggleTopUp() }
     @objc private func menuPinZone(_ i: NSMenuItem) { model.config.overrideZone = i.representedObject as? String }
     @objc func openDashboard() { popover.close(); model.go(.overview); WindowOpener.open("main") }
-    @objc func openSettings() { popover.close(); model.go(.icon); WindowOpener.open("main") }
+    @objc func openSettings() { popover.close(); model.appearance.compact = false; model.go(.settings); WindowOpener.open("main") }
     func openReadyBy() { popover.close(); model.openReadyBy(); WindowOpener.open("main") }
 }
 
 extension StatusItemController: NSPopoverDelegate {
-    func popoverDidShow(_ notification: Notification) { model.panelOpen = true }
+    func popoverDidShow(_ notification: Notification) { model.panelOpen = true; model.readMacLimitIfStale(maxAge: 5) }
     func popoverDidClose(_ notification: Notification) { model.panelOpen = false }
 }

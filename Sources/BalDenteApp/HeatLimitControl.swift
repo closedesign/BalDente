@@ -116,6 +116,8 @@ private struct Thermometer: View {
     let onEnd: () -> Void
 
     private let bulb: CGFloat = 32, tube: CGFloat = 12, knob: CGFloat = 22
+    @State private var dragging = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
@@ -145,20 +147,32 @@ private struct Thermometer: View {
                             .fixedSize().position(x: x(t) + 0.5, y: bulb + 20)
                     }
                 }
-                // knob
-                Circle().fill(.white).frame(width: knob, height: knob)
-                    .overlay(Circle().strokeBorder(tint, lineWidth: 3))
-                    .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
-                    .position(x: x(value), y: midY)
+                // knob: swells into a clear refracting glass lens while dragging
+                Group {
+                    if dragging && !reduceMotion {
+                        Capsule(style: .continuous)
+                            .fill(Color.clear)
+                            .frame(width: knob * 1.6, height: knob * 1.25)
+                            .glassEffect(.clear.interactive(), in: .capsule)
+                            .overlay(Capsule(style: .continuous).strokeBorder(tint.opacity(0.75), lineWidth: 1.5))
+                    } else {
+                        Circle().fill(.white).frame(width: knob, height: knob)
+                            .overlay(Circle().strokeBorder(tint, lineWidth: 3))
+                            .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+                    }
+                }
+                .position(x: x(value), y: midY)
+                .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.38), value: dragging)
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { g in
+                    if !dragging { dragging = true }
                     let f = Double((g.location.x - x0) / span)
                     let v = HeatLimit.range.lowerBound + Int((f * Double(HeatLimit.range.count - 1)).rounded())
                     onDrag(HeatLimit.clamp(v))
                 }
-                .onEnded { _ in onEnd() })
+                .onEnded { _ in dragging = false; onEnd() })
         }
     }
 }

@@ -22,7 +22,7 @@ struct HistoryPage: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
             } else {
-                summary
+                summary.settingAnchor("Battery History")   // search target once there's data (the empty-state group carries it before)
                 chart("Battery health", "heart.fill", .red, \.health, unit: "%", zero: false, marks: model.calibrationDates)
                 if !model.calibrationDates.isEmpty { calibrations }
                 chart("Cycle count", "arrow.triangle.2.circlepath", .blue, \.cycles, unit: "", zero: false)
@@ -91,9 +91,11 @@ struct HistoryPage: View {
             if let s = model.wearSuggestion {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(s.text, systemImage: "lightbulb.fill").font(.callout).fixedSize(horizontal: false, vertical: true)
-                    HStack {
-                        Button("Lower to \(WearSuggestion.newUpper)%") { model.acceptWearSuggestion() }.buttonStyle(.glassProminent).tint(.orange)
-                        Button("Not now") { model.dismissWearSuggestion() }.buttonStyle(.glass)
+                    GlassEffectContainer(spacing: 10) {
+                        HStack(spacing: 10) {
+                            Button("Lower to \(WearSuggestion.newUpper)%") { model.acceptWearSuggestion() }.buttonStyle(.liquidProminent).tint(.orange)
+                            Button("Not now") { model.dismissWearSuggestion() }.buttonStyle(.liquid)
+                        }
                     }
                 }
                 .padding(.top, 4)
@@ -104,10 +106,10 @@ struct HistoryPage: View {
     private var manage: some View {
         SettingsGroup("Manage History") {
             SettingRow("square.and.arrow.up", .blue, "Export history", "Save the daily log as a CSV file.") {
-                Button("Export…") { model.exportHistory() }
+                Button("Export…") { model.exportHistory() }.buttonStyle(.liquid)
             }
             SettingRow("arrow.counterclockwise", .red, "Reset history", "Start a fresh log, for example after a battery replacement.") {
-                Button("Reset…", role: .destructive) { confirmReset = true }
+                Button("Reset…", role: .destructive) { confirmReset = true }.buttonStyle(.liquid)
             }
         }
         .confirmationDialog("Delete all battery history?", isPresented: $confirmReset) {
@@ -140,16 +142,16 @@ struct HistoryPage: View {
                 }
             }
         }
-        .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular.tint(.pink.opacity(0.1)), in: .rect(cornerRadius: 26))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .liquidPanel(tint: .pink, cornerRadius: 24, padding: 18)
         .settingAnchor("Battery Health Advisor")
     }
 
     private var summary: some View {
         let m = HealthHistory.summary(points)
-        return HStack(spacing: 12) {
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 115), spacing: 12)], spacing: 12) {
             tile("Health now", (model.info?.healthPercent ?? m.healthNow).map { "\($0)%" } ?? "–", "heart.fill")
-            tile("Change", m.healthDelta.map { String(format: "%+d%% in %d days", $0, m.healthDays ?? 1) } ?? "–", "chart.line.downtrend.xyaxis")
+            tile(m.healthDays.map { "Change in \($0) day\($0 == 1 ? "" : "s")" } ?? "Health change", m.healthDelta.map { String(format: "%+d%%", $0) } ?? "–", "chart.line.downtrend.xyaxis")
             tile("To \(HealthHistory.projectionTarget)% health", m.daysToTarget.map(Self.projection) ?? "–", "calendar.badge.clock")
             tile("Cycles added", m.cyclesAdded.map { "+\($0)" } ?? "–", "arrow.triangle.2.circlepath")
         }
@@ -169,8 +171,8 @@ struct HistoryPage: View {
             Text("Dashed lines on the health chart mark them. Health is measured by the battery itself, so a calibration mostly fixes the percentage, not the capacity.")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular.tint(.purple.opacity(0.1)), in: .rect(cornerRadius: 26))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .liquidPanel(tint: .purple, cornerRadius: 24, padding: 18)
     }
 
     private static func healthChange(_ e: CalibrationEntry) -> String {
@@ -191,7 +193,9 @@ struct HistoryPage: View {
             Label(t, systemImage: icon).font(.caption).foregroundStyle(.secondary)
             Text(v).font(.system(size: 20, weight: .semibold, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(14).glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .glassRim(cornerRadius: 20)
     }
 
     /// A flat series would otherwise get a 0 to 200 axis and look like nothing; pad the real range instead.
@@ -203,19 +207,27 @@ struct HistoryPage: View {
 
     private func chart(_ title: String, _ icon: String, _ tint: Color, _ value: KeyPath<HistoryPoint, Int?>, unit: String, zero: Bool, marks: [Date] = []) -> some View {
         let data = points.compactMap { p in p[keyPath: value].map { (p.date, $0) } }
+        let yDomain = domain(data.map(\.1))
         return VStack(alignment: .leading, spacing: 8) {
             Label(title, systemImage: icon).font(.system(size: 16, weight: .bold, design: .rounded))
-            Chart(data, id: \.0) { d in
-                LineMark(x: .value("Date", d.0), y: .value(title, d.1)).foregroundStyle(tint).interpolationMethod(.monotone)
-                AreaMark(x: .value("Date", d.0), y: .value(title, d.1)).foregroundStyle(tint.opacity(0.15)).interpolationMethod(.monotone)
-                ForEach(marks.filter { m in data.first.map { m >= $0.0 } ?? false }, id: \.self) { m in
-                    RuleMark(x: .value("Calibrated", m)).foregroundStyle(.purple.opacity(0.7)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            if data.count < 2 {
+                Text("Not enough readings yet to chart \(title.lowercased()).")
+                    .font(.callout).foregroundStyle(.secondary).frame(height: 170, alignment: .center)
+            } else {
+                Chart(data, id: \.0) { d in
+                    LineMark(x: .value("Date", d.0), y: .value(title, d.1)).foregroundStyle(tint).interpolationMethod(.monotone)
+                    AreaMark(x: .value("Date", d.0), yStart: .value("Base", yDomain.lowerBound), yEnd: .value(title, d.1))
+                        .foregroundStyle(tint.opacity(0.15)).interpolationMethod(.monotone)
+                    ForEach(marks.filter { m in data.first.map { m >= $0.0 } ?? false }, id: \.self) { m in
+                        RuleMark(x: .value("Calibrated", m)).foregroundStyle(.purple.opacity(0.7)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    }
                 }
+                .chartYScale(domain: yDomain)
+                .frame(height: 170)
+                .clipped()
             }
-            .chartYScale(domain: domain(data.map(\.1)))
-            .frame(height: 170)
         }
-        .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular.tint(tint.opacity(0.1)), in: .rect(cornerRadius: 26))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .liquidPanel(tint: tint, cornerRadius: 24, padding: 18)
     }
 }

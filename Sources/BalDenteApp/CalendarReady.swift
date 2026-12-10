@@ -34,13 +34,14 @@ final class CalendarReady: ObservableObject {
     func resumeIfEnabled() { if enabled { start() } }
 
     private func start() {
-        Task {
+        Task { [weak self] in
+            guard let self else { return }
             let granted = (try? await store.requestFullAccessToEvents()) ?? false
             guard granted else { denied = true; enabled = false; return }
             denied = false
             if observer == nil {
                 observer = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.recompute() }
+                    Task { @MainActor in self?.recompute() }
                 }
             }
             recompute()
@@ -101,7 +102,7 @@ struct CalendarCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Calendar Ready by", systemImage: "calendar.badge.clock").font(.system(size: 16, weight: .bold, design: .rounded))
-            Toggle("Be full before my next event", isOn: $cal.enabled).toggleStyle(.switch).disabled(model.status == nil)
+            Toggle("Be full before my next event", isOn: $cal.enabled).toggleStyle(LiquidSwitchStyle(tint: .teal)).disabled(model.status == nil)
             Stepper("\(cal.buffer) min before it starts", value: $cal.buffer, in: 10...180, step: 5).disabled(!cal.enabled)
             if cal.enabled {
                 if cal.upcoming.isEmpty {
@@ -136,8 +137,8 @@ struct CalendarCard: View {
             Text("While on, your calendar owns the Ready by schedule. Only timed, accepted events count.").font(.caption).foregroundStyle(.secondary)
             Spacer(minLength: 0)
         }
-        .padding(18).frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
-        .glassEffect(.regular.tint(.teal.opacity(0.14)), in: .rect(cornerRadius: 26))
+        .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
+        .liquidPanel(tint: .teal, cornerRadius: 24, padding: 18)
         .settingAnchor("Calendar Ready by")
     }
 }

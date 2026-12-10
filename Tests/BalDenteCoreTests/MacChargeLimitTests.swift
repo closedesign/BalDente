@@ -30,13 +30,13 @@ final class MacChargeLimitTests: XCTestCase {
     func testReminderWording() {
         let on = ChangeEvent.macLimit(blocked: true, zone: "Travel", upper: 100, macLimit: 80)
         XCTAssertEqual(on.category, .system)
-        XCTAssertTrue(on.body.contains("100%")); XCTAssertTrue(on.body.contains("System Settings"))
-        XCTAssertTrue(ChangeEvent.macLimit(blocked: false, zone: "School", upper: 80, macLimit: 80).body.contains("back to 80%"))
+        XCTAssertTrue(on.body.contains("100%")); XCTAssertTrue(on.body.contains("Charge to Full Now"))
+        XCTAssertTrue(ChangeEvent.macLimit(blocked: false, zone: "School", upper: 80, macLimit: 80).body.contains("80% goal"))
     }
 
     func testFreshInstallDefaultsAndOldConfigs() throws {
         XCTAssertEqual(Config().zones.map(\.upper), [80, 80, 100])
-        XCTAssertNil(try JSONDecoder().decode(Config.self, from: Data("{}".utf8)).macLimit)
+        XCTAssertEqual(try JSONDecoder().decode(Config.self, from: Data("{}".utf8)).zones.map(\.upper), [80, 80, 100])
     }
 
     func testParsesPmsetBattlimit() {
@@ -61,15 +61,42 @@ final class MacChargeLimitTests: XCTestCase {
         XCTAssertNil(MacChargeLimit.parse("{ chargeSocLimitReason = other; chargeSocLimitSoc = 80;\n}"))
     }
 
-    func testEffectiveLimitFollowsMacOSByDefault() {
-        var c = Config()
-        XCTAssertEqual(c.effectiveMacLimit(detected: 80), 80)
-        XCTAssertNil(c.effectiveMacLimit(detected: nil))
-        c.macLimit = 90                                   // an older config that picked a step by hand keeps it
-        XCTAssertEqual(c.effectiveMacLimit(detected: 80), 90)
-        c.macLimitAuto = true
-        XCTAssertEqual(c.effectiveMacLimit(detected: 80), 80)
-        c.macLimitAuto = false; c.macLimit = nil
-        XCTAssertNil(c.effectiveMacLimit(detected: 80))
+    func testOldManualLimitCannotDisableAn80PercentZone() throws {
+        let legacy = Data(#"{"defaultUpper":80,"defaultLower":79,"macLimit":80,"macLimitAuto":false}"#.utf8)
+        let config = try JSONDecoder().decode(Config.self, from: legacy)
+        let target = resolveZone(config, networks: [], inside: [])
+        let detected = MacChargeLimit.parse("No battery level limits set")
+        XCTAssertEqual(MacChargeLimit.sending(target, macLimit: detected).upper, 80)
+        let encoded = String(decoding: try JSONEncoder().encode(config), as: UTF8.self)
+        XCTAssertFalse(encoded.contains("macLimit"))
+    }
+
+    func testBlockedChargeGuidance() {
+        XCTAssertNil(MacChargeLimit.blockMessage(upper: 100, macLimit: nil))
+        XCTAssertNil(MacChargeLimit.blockMessage(upper: 80, macLimit: 80))
+        XCTAssertTrue(MacChargeLimit.blockMessage(upper: 100, macLimit: 80)?.contains("Charge to Full Now") == true)
+        XCTAssertTrue(MacChargeLimit.blockMessage(upper: 82, macLimit: 80)?.contains("at least 85%") == true)
+    }
+
+    func testChargingGoalAccountsForTopUpAndCalibration() {
+        XCTAssertEqual(MacChargeLimit.chargingGoal(taskKind: nil, taskTarget: nil, taskPhase: nil, taskPaused: false, zoneUpper: 80), 80)
+        XCTAssertEqual(MacChargeLimit.chargingGoal(taskKind: "topup", taskTarget: 95, taskPhase: "charge", taskPaused: false, zoneUpper: 80), 95)
+        XCTAssertEqual(MacChargeLimit.chargingGoal(taskKind: "calibrate", taskTarget: 15, taskPhase: "discharge", taskPaused: false, zoneUpper: 80), 80)
+        XCTAssertEqual(MacChargeLimit.chargingGoal(taskKind: "calibrate", taskTarget: 15, taskPhase: "charge", taskPaused: false, zoneUpper: 80), 100)
+        XCTAssertEqual(MacChargeLimit.chargingGoal(taskKind: "calibrate", taskTarget: 15, taskPhase: "charge", taskPaused: true, zoneUpper: 80), 80)
+        XCTAssertEqual(MacChargeLimit.chargingGoal(taskKind: "calibrate", taskTarget: 15, taskPhase: "rest", taskPaused: false, zoneUpper: 80), 80)
+    }
+
+    func testReadyPreviewWarnsWhenMacOSLimitIsBelowTheTarget() {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: 8))!
+        let wd = cal.component(.weekday, from: now)
+        var cs = ChargeSchedule(); cs.enabled = true
+        cs.slots = [Slot(weekday: wd, hour: 12, minute: 0, percent: 100)]
+        let p = ReadyPreview.make(cs, activeLabel: "Home", percent: 60, plugged: true, macLimit: 80, taskActive: false, now: now, calendar: cal)
+        XCTAssertEqual(p?.outcome, .cappedByMacOS(limit: 80))
+        XCTAssertEqual(p?.needsAttention, true)
+        let ok = ReadyPreview.make(cs, activeLabel: "Home", percent: 60, plugged: true, macLimit: nil, taskActive: false, now: now, calendar: cal)
+        XCTAssertNotEqual(ok?.outcome, .cappedByMacOS(limit: 80))
     }
 }

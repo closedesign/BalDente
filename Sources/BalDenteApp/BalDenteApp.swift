@@ -33,7 +33,7 @@ struct ChargingCommands: Commands {
             Button("BalDente Tutorial") { model.showTutorial = true; WindowOpener.open("main") }
         }
         CommandGroup(replacing: .appSettings) {
-            Button("Settings…") { model.go(.icon); WindowOpener.open("main") }.keyboardShortcut(",")
+            Button("Settings…") { model.appearance.compact = false; model.go(.settings); WindowOpener.open("main") }.keyboardShortcut(",")
         }
         CommandGroup(after: .toolbar) {
             Button(model.appearance.compact ? "Switch to Regular Mode" : "Switch to Compact Mode") {

@@ -1,7 +1,7 @@
 import Foundation
 
 /// A circle on the map. macOS has no GPS chip, so this is Wi-Fi-based positioning: keep the radius at 100 m or more.
-public struct Place: Codable, Equatable {
+public struct Place: Codable, Equatable, Sendable {
     public var latitude: Double
     public var longitude: Double
     public var radius: Double
@@ -10,7 +10,7 @@ public struct Place: Codable, Equatable {
     }
 }
 
-public struct Zone: Codable, Identifiable, Equatable {
+public struct Zone: Codable, Identifiable, Equatable, Sendable {
     public var id = UUID()
     public var name: String
     /// Wi-Fi SSIDs, BSSIDs or gateway MACs that put you in this zone.
@@ -48,7 +48,7 @@ public struct Zone: Codable, Identifiable, Equatable {
     public static let reserved: Set<String> = ["default", "top up", "travel mode", "manual"]
 }
 
-public struct Appearance: Codable, Equatable {
+public struct Appearance: Codable, Equatable, Sendable {
     public var mode = "zone"                       // zone | preset | custom
     public var preset = "Aurora"
     public var theme = "dark"                      // dark | light | system
@@ -70,7 +70,7 @@ public struct Appearance: Codable, Equatable {
     }
 }
 
-public struct Config: Codable, Equatable {
+public struct Config: Codable, Equatable, Sendable {
     public var zones: [Zone]
     public var defaultUpper = 80
     public var defaultLower = 75
@@ -84,14 +84,6 @@ public struct Config: Codable, Equatable {
     /// Let the battery drift down between the limit and the resume level before charging again. Off by default: the app then
     /// tells the helper to resume one point below the limit, so each charger cut is shallow. Optional so older config files still decode.
     public var sailing: Bool?
-    /// The step (80, 85, 90 or 95) the user set as macOS's own charge limit, or nil if they don't use it. See `MacChargeLimit`.
-    public var macLimit: Int?
-    /// Follow macOS's own setting (read with `pmset -g battlimit`) instead of `macLimit`. On unless the user picked a step by hand.
-    public var macLimitAuto: Bool?
-
-    /// The macOS limit in force: the detected one when following macOS, else the hand-picked step.
-    public func effectiveMacLimit(detected: Int?) -> Int? { macLimitAuto ?? (macLimit == nil) ? detected : macLimit }
-
     public init() {
         zones = [
             Zone(name: "Home", upper: 80, lower: 75),
@@ -112,8 +104,6 @@ public struct Config: Codable, Equatable {
         autoDischarge = try c.decodeIfPresent(Bool.self, forKey: .autoDischarge)
         overnightCalibration = try c.decodeIfPresent(Bool.self, forKey: .overnightCalibration)
         sailing = try c.decodeIfPresent(Bool.self, forKey: .sailing)
-        macLimit = try c.decodeIfPresent(Int.self, forKey: .macLimit)
-        macLimitAuto = try c.decodeIfPresent(Bool.self, forKey: .macLimitAuto)
     }
 
     /// Makes imported or hand-edited limits something the helper accepts (it rejects upper outside 5...100 or lower >= upper),
@@ -158,9 +148,14 @@ public struct Config: Codable, Equatable {
 /// The resume level the helper really enforces: the saved one with sailing on, one point under the limit with it off.
 public enum ResumeLevel {
     public static func effective(upper: Int, lower: Int, sailing: Bool) -> Int { sailing ? lower : max(1, upper - 1) }
+
+    /// The resume level after the limit moved to `upper`: kept if still below it, otherwise 5 under it (never below 5).
+    public static func clampLower(_ lower: Int, upper: Int) -> Int { lower >= upper ? max(5, upper - 5) : lower }
+    /// The limit after the resume level moved to `lower`: kept if still above it, otherwise 5 over it (never above 100).
+    public static func clampUpper(_ upper: Int, lower: Int) -> Int { upper <= lower ? min(100, lower + 5) : upper }
 }
 
-public struct Target: Equatable {
+public struct Target: Equatable, Sendable {
     public var label: String
     public var upper: Int
     public var lower: Int

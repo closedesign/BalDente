@@ -65,8 +65,8 @@ struct StatusPanel: View {
                         Label("More", systemImage: "chevron.down").font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.borderless).foregroundStyle(.primary)
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(.regularMaterial, in: .capsule)
+                    .padding(.horizontal, 12).padding(.vertical, 5)
+                    .glassEffect(.regular.interactive(), in: .capsule)
                     .help("Scroll for more")
                     .padding(.bottom, 6)
                     .transition(.opacity)
@@ -94,7 +94,8 @@ struct StatusPanel: View {
             Button { model.statusController?.openSettings() } label: { Label("Settings", systemImage: "gearshape") }
             Button { model.statusController?.openDashboard() } label: { Label("Dashboard", systemImage: "rectangle.grid.2x2") }
             Spacer()
-            Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }.help("Quit BalDente")
+            Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
+                .help("Quit BalDente").accessibilityLabel("Quit BalDente")
         }
         .buttonStyle(.borderless).labelStyle(.titleAndIcon).font(.callout).foregroundStyle(.secondary)
         .padding(.horizontal, 4)
@@ -118,17 +119,19 @@ struct ChargingHeader: View {
                 }
                 Spacer(minLength: 0)
             }
-            HStack(spacing: 6) {
-                // With many zones the pins would squeeze Top Up out of the 340 pt panel; fall back to one menu then.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { ForEach(model.config.zones) { zoneButton($0) } }
-                    zoneMenu
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    // With many zones the pins would squeeze Top Up out of the 340 pt panel; fall back to one menu then.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { ForEach(model.config.zones) { zoneButton($0) } }
+                        zoneMenu
+                    }
+                    Spacer(minLength: 8)
+                    Button { model.toggleTopUp() } label: {
+                        Label(model.topUp ? "Cancel" : "Top Up", systemImage: "bolt.fill")
+                    }.buttonStyle(.liquidProminent).tint(model.accent).fixedSize()
+                    pauseMenu
                 }
-                Spacer(minLength: 6)
-                Button { model.toggleTopUp() } label: {
-                    Label(model.topUp ? "Cancel" : "Top Up", systemImage: "bolt.fill")
-                }.buttonStyle(.glassProminent).tint(model.accent).fixedSize()
-                pauseMenu
             }
             if let end = model.travelUntil {
                 HStack(spacing: 6) {
@@ -157,8 +160,11 @@ struct ChargingHeader: View {
 
     private func zoneButton(_ z: Zone) -> some View {
         Button { pin(z) } label: { Image(systemName: Theme.icon(z)).frame(width: 26, height: 22) }
-            .buttonStyle(.glass).help(z.name)
-            .tint(model.target.zoneID == z.id ? Theme.accent(z.name) : nil)
+            // Prominent = pinned (what tapping toggles); the automatically active zone gets a value, not the selected trait.
+            .buttonStyle(model.config.overrideZone == z.name ? .liquidProminent : .liquid).help(z.name).accessibilityLabel("Pin \(z.name) zone")
+            .tint(Theme.accent(z.name))
+            .accessibilityAddTraits(model.config.overrideZone == z.name ? .isSelected : [])
+            .accessibilityValue(model.target.zoneID == z.id ? "Active" : "")
     }
 
     /// Charge normally for a while; it's a timed Travel Mode, so the helper needs nothing new and it ends by itself.
@@ -171,8 +177,9 @@ struct ChargingHeader: View {
             }
             if model.travelUntil != nil { Button("Resume limits now") { model.travelUntil = nil } }
         } label: { Image(systemName: "clock") }
-        .menuStyle(.button).buttonStyle(.glass).menuIndicator(.hidden).fixedSize()
+        .menuStyle(.button).buttonStyle(.liquid).menuIndicator(.hidden).fixedSize()
         .help("Charge normally for a while")
+        .accessibilityLabel("Charge normally for a while")
     }
 
     private var zoneMenu: some View {
@@ -190,7 +197,7 @@ struct ChargingHeader: View {
         } label: {
             Label(active?.name ?? "Zones", systemImage: active.map(Theme.icon) ?? "location")
         }
-        .menuStyle(.button).buttonStyle(.glass).fixedSize()
+        .menuStyle(.button).buttonStyle(.liquid).fixedSize()
         .tint(active.map { Theme.accent($0.name) })
     }
 }
@@ -199,8 +206,8 @@ struct ChargingHeader: View {
 
 extension View {
     func panelCard() -> some View {
-        padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 14))
+        frame(maxWidth: .infinity, alignment: .leading)
+            .liquidPanel(cornerRadius: 16, padding: 12)
     }
 }
 
@@ -250,7 +257,7 @@ struct MoreButton: View {
     @Binding var expanded: Bool
     var more = "Show Details", less = "Hide Details"
     var body: some View {
-        Button(expanded ? less : more) { withAnimation(.snappy) { expanded.toggle() } }
+        Button(expanded ? less : more) { withAnimation(.spring(duration: 0.34, bounce: 0.24)) { expanded.toggle() } }
             .buttonStyle(.borderless).font(.caption)
     }
 }
@@ -294,7 +301,7 @@ struct BatterySection: View {
                     ("Adapter rating", system.power.adapterWatts.map { "\($0) W" } ?? "–"),
                 ])
                 Toggle("Low Power Mode", isOn: Binding(get: { system.power.lowPower }, set: { model.setLowPowerMode($0) }))
-                    .toggleStyle(.switch).controlSize(.small).font(.callout)
+                    .toggleStyle(LiquidSwitchStyle(tint: .green)).controlSize(.small).font(.callout)
                     .disabled(model.status == nil)
                     .help(model.status == nil ? "Install BalDente's helper to switch Low Power Mode from here." : "Reduces energy use to extend battery life.")
                 Button("Open Battery Settings") { SystemPane.open(SystemPane.battery) }.buttonStyle(.borderless).font(.caption)
@@ -310,6 +317,9 @@ struct NetworkSection: View {
     @ObservedObject var model: Model
     @ObservedObject var system: SystemMonitor
     @State private var details = false
+    @State private var showList = false
+    @State private var scanning = false
+    @State private var networks: [NearbyNetwork] = []
 
     private var n: NetSnap { system.net }
 
@@ -352,11 +362,15 @@ struct NetworkSection: View {
                 if n.kind != .ethernet {
                     Toggle("", isOn: Binding(get: { wifiOn }, set: { on in
                         try? CWWiFiClientShared.setPower(on); Task { try? await Task.sleep(for: .seconds(1)); system.refreshNetwork() }
-                    })).toggleStyle(.switch).labelsHidden().controlSize(.mini).help(wifiOn ? "Turn Wi-Fi off" : "Turn Wi-Fi on")
+                    })).toggleStyle(LiquidSwitchStyle(tint: .blue)).labelsHidden().controlSize(.mini).help(wifiOn ? "Turn Wi-Fi off" : "Turn Wi-Fi on")
                 }
             }
             if needsLocation {
                 Button("Allow location to show Wi-Fi name") { model.requestLocation() }.buttonStyle(.borderless).font(.caption)
+            }
+            if n.kind != .ethernet && wifiOn {
+                MoreButton(expanded: $showList, more: "Wi-Fi Networks", less: "Hide Networks")
+                if showList { networkList }
             }
             MoreButton(expanded: $details, more: "More Details", less: "Less Details")
             if details {
@@ -368,6 +382,41 @@ struct NetworkSection: View {
             }
         }
         .panelCard()
+        .onChange(of: showList) { _, on in if on { scan() } }
+    }
+
+    /// Scans only when the list is opened (no polling); picking a network opens Network settings.
+    private func scan() {
+        guard !scanning else { return }
+        scanning = true
+        DispatchQueue.global(qos: .utility).async {
+            let result = WifiScan.nearby()
+            DispatchQueue.main.async { networks = result; scanning = false }
+        }
+    }
+
+    @ViewBuilder private var networkList: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if networks.isEmpty {
+                Text(scanning ? "Scanning…" : needsLocation ? "Allow location to list networks" : "No networks found")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(networks) { net in
+                Button { SystemPane.open(SystemPane.wifi) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "wifi", variableValue: Double(net.bars) / 4).frame(width: 16)
+                        Text(net.ssid).lineLimit(1)
+                        Spacer(minLength: 4)
+                        if net.secured { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.secondary) }
+                        if net.isCurrent { Image(systemName: "checkmark").font(.caption.bold()) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).font(.caption)
+                .help("Open Wi-Fi settings")
+            }
+            if scanning && !networks.isEmpty { Text("Scanning…").font(.caption2).foregroundStyle(.secondary) }
+        }
     }
 
     private var detailRows: [(String, String)] {
@@ -411,7 +460,7 @@ struct BluetoothSection: View {
                             "\(devices.filter(\.connected).count) connected", tint: bt.powered == false ? .gray : .blue) {
                 if model.trio.bluetoothPowerButton, BluetoothPower.available, let on = bt.powered {
                     Toggle("", isOn: Binding(get: { on }, set: { system.setBluetoothPower($0) }))
-                        .toggleStyle(.switch).labelsHidden().controlSize(.mini).help(on ? "Turn Bluetooth off" : "Turn Bluetooth on")
+                        .toggleStyle(LiquidSwitchStyle(tint: .blue)).labelsHidden().controlSize(.mini).help(on ? "Turn Bluetooth off" : "Turn Bluetooth on")
                 }
             }
             if bt.powered != false {
@@ -475,11 +524,11 @@ struct VolumeSection: View {
                           title: a.volume.map { "Volume · \(Int(($0 * 100).rounded()))%" } ?? "Volume · —",
                           subtitle: a.output?.name, tint: a.output?.bluetooth == true ? .blue : .pink) {
                 Button { system.toggleMute() } label: { Image(systemName: a.muted ? "speaker.slash" : "speaker") }
-                    .buttonStyle(.borderless).help(a.muted ? "Unmute" : "Mute")
+                    .buttonStyle(.borderless).help(a.muted ? "Unmute" : "Mute").accessibilityLabel(a.muted ? "Unmute" : "Mute")
             }
             if let v = a.volume {
-                Slider(value: Binding(get: { a.muted ? 0 : v }, set: { system.setVolume($0) }), in: 0...1)
-                    .controlSize(.small)
+                LiquidSlider(value: Binding(get: { a.muted ? 0 : v }, set: { system.setVolume($0) }),
+                             range: 0...1, step: 0.01, tint: a.output?.bluetooth == true ? .blue : .pink, height: 22)
                     .background(ScrollCatcher(enabled: model.trio.scrollAdjustsVolume, natural: model.trio.naturalScroll) { d in
                         system.setVolume((system.audio.volume ?? 0) + d)
                     })
@@ -541,12 +590,12 @@ struct MicrophoneSection: View {
             SectionHeader(icon: a.inputMuted ? "mic.slash.fill" : "mic.fill", title: "Microphone",
                           subtitle: a.input?.name ?? "No default input device", tint: .orange) {
                 Button { system.toggleMute(input: true) } label: { Image(systemName: a.inputMuted ? "mic.slash" : "mic") }
-                    .buttonStyle(.borderless).help(a.inputMuted ? "Unmute" : "Mute").disabled(a.input == nil)
+                    .buttonStyle(.borderless).help(a.inputMuted ? "Unmute" : "Mute").accessibilityLabel(a.inputMuted ? "Unmute microphone" : "Mute microphone").disabled(a.input == nil)
             }
             if let v = a.inputVolume {
-                Slider(value: Binding(get: { v }, set: { system.setVolume($0, input: true) }), in: 0...1) {
-                    Text("Input volume")
-                }.controlSize(.small).labelsHidden()
+                LiquidSlider(value: Binding(get: { v }, set: { system.setVolume($0, input: true) }),
+                             range: 0...1, step: 0.01, tint: .orange, height: 22)
+                    .accessibilityLabel("Input volume")
             }
             if a.inputs.count > 1 {
                 Picker("Input", selection: Binding(get: { a.input?.id ?? 0 }, set: { system.selectDevice($0, input: true) })) {

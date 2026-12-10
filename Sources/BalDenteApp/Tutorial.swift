@@ -24,15 +24,17 @@ struct TutorialSheet: View {
                 if !skipTitle.isEmpty { Button(skipTitle) { skip() }.buttonStyle(.plain).foregroundStyle(.secondary) }
             }
             content.frame(maxWidth: .infinity, minHeight: 300, alignment: .topLeading)
-            HStack {
-                if step > 0 { Button("Back") { step -= 1 }.buttonStyle(.glass) }
-                Spacer()
-                if step == count - 1 {
-                    Button("Maybe later") { finish() }.buttonStyle(.glass)
-                    Button { model.startTour() } label: { pill("Show me around", "sparkles") }
-                        .buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)
-                } else {
-                    Button("Next") { next() }.buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)
+            GlassEffectContainer(spacing: 10) {
+                HStack(spacing: 10) {
+                    if step > 0 { Button("Back") { step -= 1 }.buttonStyle(.liquid) }
+                    Spacer()
+                    if step == count - 1 {
+                        Button("Maybe later") { finish() }.buttonStyle(.liquid)
+                        Button { model.startTour() } label: { pill("Show me around", "sparkles") }
+                            .buttonStyle(.liquidProminent).keyboardShortcut(.defaultAction)
+                    } else {
+                        Button("Next") { next() }.buttonStyle(.liquidProminent).keyboardShortcut(.defaultAction)
+                    }
                 }
             }
         }
@@ -77,7 +79,7 @@ struct TutorialSheet: View {
                     }
                     Label(Defaults.heatText, systemImage: "thermometer.high").font(.callout)
                 }
-                .padding(12).frame(maxWidth: .infinity, alignment: .leading).glassEffect(.regular, in: .rect(cornerRadius: 16))
+                .frame(maxWidth: .infinity, alignment: .leading).liquidPanel(cornerRadius: 16, padding: 12)
                 Text("Which do you want?").font(.headline).padding(.top, 4)
                 HStack(spacing: 10) {
                     ForEach(Defaults.Preset.allCases) { p in
@@ -144,7 +146,7 @@ struct WhatsNewSheet: View {
             .frame(maxHeight: 340)
             HStack {
                 Spacer()
-                Button("Continue") { model.finishWhatsNew() }.buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)
+                Button("Continue") { model.finishWhatsNew() }.buttonStyle(.liquidProminent).keyboardShortcut(.defaultAction)
             }
         }
         .padding(28).frame(width: 520)

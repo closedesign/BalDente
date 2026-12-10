@@ -9,6 +9,8 @@ public struct ReadyPreview: Equatable {
         case needsPower(by: Date)
         case blockedByZone(zone: String, active: String)
         case tooHot(tempC: Double)
+        /// macOS's own charge limit is below the target, so the battery stops there however long BalDente charges.
+        case cappedByMacOS(limit: Int)
         case alreadyThere
     }
     public var ready: Date
@@ -16,7 +18,8 @@ public struct ReadyPreview: Equatable {
     public var outcome: Outcome
 
     /// Nil when Ready by is off, a top-up is already running, or the next departure is further away than `within`.
-    public static func make(_ cs: ChargeSchedule, activeLabel: String, percent: Int, plugged: Bool, tempC: Double? = nil, taskActive: Bool, now: Date,
+    public static func make(_ cs: ChargeSchedule, activeLabel: String, percent: Int, plugged: Bool, tempC: Double? = nil, macLimit: Int? = nil,
+                            taskActive: Bool, now: Date,
                             within: TimeInterval = 24 * 3600, calendar: Calendar = .current) -> ReadyPreview? {
         guard !taskActive, percent >= 0, let next = cs.nextSlot(after: now, calendar: calendar),
               next.ready.timeIntervalSince(now) <= within else { return nil }
@@ -27,6 +30,7 @@ public struct ReadyPreview: Equatable {
         if let z = cs.onlyZone, Target.wire(z) != Target.wire(activeLabel) {
             return result(.blockedByZone(zone: z, active: activeLabel))
         }
+        if let m = macLimit, MacChargeLimit.role(upper: target, macLimit: m) == .blocked { return result(.cappedByMacOS(limit: m)) }
         if !plugged { return result(.needsPower(by: start)) }
         if let t = tempC, t >= Double(HeatLimit.ratedChargeMax) { return result(.tooHot(tempC: t)) }
         return result(now >= start ? .startingNow : .willStart(at: start))
@@ -35,7 +39,7 @@ public struct ReadyPreview: Equatable {
     /// True when the card should look like a warning rather than reassurance.
     public var needsAttention: Bool {
         switch outcome {
-        case .blockedByZone, .needsPower, .tooHot: true
+        case .blockedByZone, .needsPower, .tooHot, .cappedByMacOS: true
         default: false
         }
     }
@@ -57,6 +61,8 @@ public struct ReadyPreview: Equatable {
         case .tooHot(let t):
             return String(format: "The battery is %.0f °C and a top-up pauses above %d °C. Let it cool, or keep the Mac somewhere cooler, so it can reach %d%% by %@.",
                           t, HeatLimit.ratedChargeMax, percent, Self.time(ready))
+        case .cappedByMacOS(let m):
+            return "macOS's charge limit is \(m)%, so the battery stops there. To reach \(percent)%, raise it to at least \(MacChargeLimit.neededSetting(for: percent))% in System Settings > Battery (or choose Charge to Full Now) before \(Self.time(ready)). BalDente can't change macOS's limit."
         case .alreadyThere:
             return "Already at \(percent)% or more, so nothing needs to charge."
         }
