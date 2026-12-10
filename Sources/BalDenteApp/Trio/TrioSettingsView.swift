@@ -322,6 +322,9 @@ struct TrioPageView: View {
             .clipShape(.rect(cornerRadius: 8))
         }
         SettingsGroup("Open status panel") {
+            SettingRow("menubar.rectangle", .blue, "Show status panel", "Open the panel to see Wi-Fi networks, devices and charging controls.") {
+                Button("Open Panel") { model.statusController?.showPanel() }.buttonStyle(.liquid)
+            }
             SettingRow("command", .gray, "Global shortcut", "Opens the same status panel from any app.") {
                 ShortcutRecorder(hotKey: p.hotKey)
             }

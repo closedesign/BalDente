@@ -36,11 +36,16 @@ struct MainWindow: View {
         .overlayPreferenceValue(TourAnchorKey.self) { anchors in TourOverlay(model: model, anchors: anchors) }
         .animation(.easeOut(duration: 0.25), value: model.tourStep == nil)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0; if $0 >= 520 { expanded = false } }
+        .onChange(of: model.searchRequested, initial: true) { _, requested in
+            if requested { focusSearch(); model.searchRequested = false }
+        }
         // ⌘F from anywhere in the window.
-        .background(Button("") {
-            if width < 520 { expanded = true }
-            DispatchQueue.main.async { searchFocused = true }
-        }.keyboardShortcut("f", modifiers: .command).opacity(0).allowsHitTesting(false))
+        .background(Button("", action: focusSearch).keyboardShortcut("f", modifiers: .command).opacity(0).allowsHitTesting(false))
+    }
+
+    private func focusSearch() {
+        if width < 520 { expanded = true }
+        DispatchQueue.main.async { searchFocused = true }
     }
 
     // MARK: Sidebar
@@ -180,7 +185,7 @@ struct MainWindow: View {
 
     // MARK: Detail
 
-    private var results: [SettingsItem] { SettingsSearch.rank(SettingsIndex.all, query: model.query) }
+    private var results: [SettingsItem] { SettingsIndex.search.rank(query: model.query) }
 
     private func open(_ item: SettingsItem) {
         if reduceMotion { model.open(item) }

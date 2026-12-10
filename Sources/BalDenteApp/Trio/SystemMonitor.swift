@@ -28,6 +28,8 @@ enum NetKind: Equatable { case wifi(bars: Int), ethernet, hotspot, notAssociated
 struct NetSnap: Equatable {
     var kind = NetKind.offline
     var interface: String?
+    var wifiInterface: String?
+    var wifiPowered = false
     var ssid: String?
     var bssid: String?
     var rssi = 0
@@ -112,6 +114,9 @@ final class SystemMonitor: ObservableObject {
         return p
     }
 
+    let nearbyNetworks = WifiScan.makeList()
+    private var networkReadInFlight = false
+    private var networkReadRequested = false
     private let pathMonitor = NWPathMonitor()
     private var path: NWPath?
     private var poll: Timer?
@@ -211,10 +216,20 @@ final class SystemMonitor: ObservableObject {
     // MARK: Network
 
     func refreshNetwork() {
+        if networkReadInFlight { networkReadRequested = true; return }
+        networkReadInFlight = true
         let path = self.path
         Task.detached(priority: .utility) { [weak self] in
             let snap = Self.readNetwork(path)
-            await MainActor.run { [weak self] in if let self, snap != self.net { self.net = snap } }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.networkReadInFlight = false
+                if snap != self.net { self.net = snap }
+                if self.networkReadRequested {
+                    self.networkReadRequested = false
+                    self.refreshNetwork()
+                }
+            }
         }
     }
 
@@ -222,10 +237,13 @@ final class SystemMonitor: ObservableObject {
         var n = NetSnap()
         let wifi = CWWiFiClient.shared().interface()
         let wifiOn = wifi?.powerOn() ?? false
+        n.wifiInterface = wifi?.interfaceName
+        n.wifiPowered = wifiOn
         if let w = wifi, wifiOn {
             n.ssid = w.ssid(); n.bssid = w.bssid()
             n.rssi = w.rssiValue(); n.noise = w.noiseMeasurement()
-            n.txRate = w.transmitRate() > 0 ? w.transmitRate() : nil
+            let rate = w.transmitRate()
+            n.txRate = rate > 0 ? rate : nil
             if let ch = w.wlanChannel() {
                 n.channel = ch.channelNumber
                 switch ch.channelBand {

@@ -14,6 +14,10 @@ Advisor tips, SECURITY/CONTRIBUTING when relevant, this file and CLAUDE.md. Deta
 - `baldente` (CLI): talks to the daemon.
 - `BalDente.app` (SwiftUI MenuBarExtra): zones UI, status, extras.
 
+Release performance checks for settings search and five years of battery history live in `PerformanceTests`. Run them with `swift test -c release --filter PerformanceTests`.
+
+Wi-Fi scan coverage in `NearbyNetworksTests` checks cached results, coalescing, reconnects, manual refresh and errors. Measure live discovery using elapsed time to the first named result and to radio completion separately.
+
 ## Milestones
 1. [x] SMC layer + probe (`swift run smcprobe`)
 2. [ ] Daemon + CLI limiter (backend chosen from the keys the probe finds)

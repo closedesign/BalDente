@@ -50,8 +50,8 @@ public struct BackupStore {
     public func save(_ data: Data, version: String, date: Date = Date()) -> BackupInfo? {
         guard !data.isEmpty else { return nil }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appendingPathComponent("config-\(version)-\(Self.stamp(date)).json")
-        guard (try? data.write(to: url)) != nil else { return nil }
+        let url = directory.appendingPathComponent("config-\(version)-\(Self.stamp(date))_\(UUID().uuidString).json")
+        guard (try? data.write(to: url, options: .atomic)) != nil else { return nil }
         prune()
         return BackupInfo(url: url, version: version, date: date)
     }
@@ -61,11 +61,12 @@ public struct BackupStore {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         return files.compactMap { u -> BackupInfo? in
             let n = u.deletingPathExtension().lastPathComponent
-            guard n.hasPrefix("config-") else { return nil }
-            let parts = n.dropFirst(7).split(separator: "-", maxSplits: 1).map(String.init)
-            guard parts.count == 2 else { return nil }
+            guard u.pathExtension == "json", n.hasPrefix("config-"),
+                  let stamp = n.range(of: #"-[0-9]{8}-[0-9]{6}(_[0-9A-Fa-f-]+)?$"#, options: .regularExpression)
+            else { return nil }
+            let version = String(n[..<stamp.lowerBound].dropFirst("config-".count))
             let date = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-            return BackupInfo(url: u, version: parts[0], date: date)
+            return BackupInfo(url: u, version: version, date: date)
         }.sorted { $0.date > $1.date || ($0.date == $1.date && $0.id > $1.id) }
     }
 

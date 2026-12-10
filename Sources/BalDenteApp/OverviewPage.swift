@@ -89,6 +89,7 @@ struct OverviewPage: View {
                 }
                 .padding(.top, 6)
                 .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.3), value: task != nil)
+                if let limit = model.topUpLimit { TopUpLimitNotice(limit: limit) }
             }
             if horizontal { Spacer(minLength: 0) }
         }
@@ -100,7 +101,7 @@ struct OverviewPage: View {
             withAnimation(reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.32)) { model.toggleTopUp() }
         } label: {
             Label {
-                Text(model.topUp ? "Cancel Top Up" : "Top Up to 100%").contentTransition(.interpolate)
+                Text(model.topUpTitle).contentTransition(.interpolate)
             } icon: {
                 Image(systemName: model.topUp ? "xmark" : "bolt.fill").contentTransition(.symbolEffect(.replace))
             }

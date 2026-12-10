@@ -62,3 +62,39 @@ final class HealthProjectionTests: XCTestCase {
         XCTAssertEqual(HealthHistory.daysToReach(80, series([82, 81, 80], step: 10)), 0)
     }
 }
+
+final class HistoryReportTests: XCTestCase {
+    func testSparseReadingsAndCalibrationUseFullHistory() {
+        let points = (0..<601).map { day in
+            HistoryPoint(date: Date(timeIntervalSince1970: Double(day) * 86400),
+                         health: [1: 98, 300: 96, 599: 95][day],
+                         cycles: day == 0 || day == 600 ? nil : day, battery: nil)
+        }
+        let report = HealthHistory.Report(points: points, calibrationDates: [points[300].date], chartLimit: 2)
+        XCTAssertEqual(report.count, 601)
+        XCTAssertEqual(report.summary.healthDelta, -3)
+        XCTAssertEqual(report.summary.cyclesAdded, 598)
+        XCTAssertEqual(report.cyclesPerMonth, 30)
+        XCTAssertEqual(report.healthChart.compactMap(\.health), [98, 95])
+        XCTAssertEqual(report.cycleChart.compactMap(\.cycles), [1, 599])
+        XCTAssertEqual(report.calibrations.first?.before, 98)
+        XCTAssertEqual(report.calibrations.first?.after, 95)
+    }
+
+    func testCivilDatesRoundTripInLocalTimeAndRejectImpossibleDays() {
+        let points = HealthHistory.parse("2024-02-29,90,50,80\n2025-02-29,90,51,80\n2026-03-08,90,52,80\n2026-11-01,90,53,80")
+        XCTAssertEqual(points.map { dayString($0.date) }, ["2024-02-29", "2026-03-08", "2026-11-01"])
+    }
+
+    func testCalendarSelectionKeepsSimultaneousEventsAndTargetBeyondPreview() {
+        let now = Date()
+        let later = now.addingTimeInterval(7200)
+        let starts = [later, now.addingTimeInterval(900), later, now]
+        let full = ReadyPlan.selection(starts: starts, now: now, bufferMinutes: 30)
+        XCTAssertEqual(full.rows, [1, 0, 2])
+        XCTAssertEqual(full.target, 0)
+        let short = ReadyPlan.selection(starts: starts, now: now, bufferMinutes: 30, limit: 1)
+        XCTAssertEqual(short.rows, [1])
+        XCTAssertEqual(short.target, 0)
+    }
+}

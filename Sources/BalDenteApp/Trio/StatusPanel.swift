@@ -36,7 +36,7 @@ struct StatusPanel: View {
                     ForEach(model.trio.visibleSections) { section in
                         switch section {
                         case .battery: BatterySection(model: model, system: system)
-                        case .network: NetworkSection(model: model, system: system)
+                        case .network: NetworkSection(model: model, system: system, scan: system.nearbyNetworks)
                         case .bluetooth: BluetoothSection(model: model, system: system)
                         case .volume: VolumeSection(model: model, system: system)
                         case .microphone: MicrophoneSection(system: system)
@@ -133,6 +133,7 @@ struct ChargingHeader: View {
                     pauseMenu
                 }
             }
+            if let limit = model.topUpLimit { TopUpLimitNotice(limit: limit) }
             if let end = model.travelUntil {
                 HStack(spacing: 6) {
                     Image(systemName: "clock").foregroundStyle(.secondary)
@@ -318,8 +319,10 @@ struct NetworkSection: View {
     @ObservedObject var system: SystemMonitor
     @State private var details = false
     @State private var showList = false
-    @State private var scanning = false
-    @State private var networks: [NearbyNetwork] = []
+    @ObservedObject var scan: NearbyNetworks
+    @State private var showAll = false
+    @State private var switchingPower = false
+    @State private var powerError: String?
 
     private var n: NetSnap { system.net }
 
@@ -346,11 +349,16 @@ struct NetworkSection: View {
         }
     }
 
-    private var wifiOn: Bool { n.kind != .wifiOff }
+    private var wifiOn: Bool { n.wifiPowered }
+    private var scanLink: NearbyNetworks.Link? {
+        guard wifiOn, let interface = n.wifiInterface else { return nil }
+        return .init(interface: interface, ssid: n.ssid, bssid: n.bssid, locationAllowed: model.locationAllowed)
+    }
+    private var listVisible: Bool { model.panelOpen && showList && wifiOn }
 
     /// Associated with Wi-Fi but macOS hides the name: Location permission is missing.
     private var needsLocation: Bool {
-        guard n.ssid == nil else { return false }
+        guard !model.locationAllowed, n.ssid == nil else { return false }
         if case .wifi = n.kind { return true }
         return n.kind == .noInternet
     }
@@ -359,17 +367,27 @@ struct NetworkSection: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader(icon: n.kind == .ethernet ? "network" : n.kind == .wifiOff ? "wifi.slash" : n.kind == .noInternet ? "wifi.exclamationmark" : "wifi",
                           title: title, subtitle: subtitle, tint: n.isProblem ? .orange : .blue) {
-                if n.kind != .ethernet {
-                    Toggle("", isOn: Binding(get: { wifiOn }, set: { on in
-                        try? CWWiFiClientShared.setPower(on); Task { try? await Task.sleep(for: .seconds(1)); system.refreshNetwork() }
-                    })).toggleStyle(LiquidSwitchStyle(tint: .blue)).labelsHidden().controlSize(.mini).help(wifiOn ? "Turn Wi-Fi off" : "Turn Wi-Fi on")
+                if n.wifiInterface != nil {
+                    Toggle("Wi-Fi power", isOn: Binding(get: { wifiOn }, set: setPower))
+                        .toggleStyle(LiquidSwitchStyle(tint: .blue)).labelsHidden().controlSize(.mini)
+                        .disabled(switchingPower).help(wifiOn ? "Turn Wi-Fi off" : "Turn Wi-Fi on")
                 }
             }
-            if needsLocation {
+            if let powerError { Text(powerError).font(.caption).foregroundStyle(.secondary) }
+            if needsLocation && !showList {
                 Button("Allow location to show Wi-Fi name") { model.requestLocation() }.buttonStyle(.borderless).font(.caption)
             }
-            if n.kind != .ethernet && wifiOn {
-                MoreButton(expanded: $showList, more: "Wi-Fi Networks", less: "Hide Networks")
+            if wifiOn {
+                HStack {
+                    MoreButton(expanded: $showList, more: "Wi-Fi Networks", less: "Hide Networks")
+                    Spacer()
+                    if showList, scanLink != nil {
+                        Button { scan.update(link: scanLink, visible: true, refresh: true) } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }.buttonStyle(.borderless).disabled(scan.scanning)
+                         .accessibilityLabel("Refresh Wi-Fi networks").help("Refresh Wi-Fi networks")
+                    }
+                }
                 if showList { networkList }
             }
             MoreButton(expanded: $details, more: "More Details", less: "Less Details")
@@ -382,40 +400,68 @@ struct NetworkSection: View {
             }
         }
         .panelCard()
-        .onChange(of: showList) { _, on in if on { scan() } }
+        .onChange(of: listVisible, initial: true) { _, visible in
+            if !visible { showAll = false }
+            scan.update(link: scanLink, visible: visible)
+        }
+        .onChange(of: scanLink) { _, link in
+            showAll = false
+            scan.update(link: link, visible: listVisible)
+        }
+        .onDisappear { scan.update(link: scanLink, visible: false) }
     }
 
-    /// Scans only when the list is opened (no polling); picking a network opens Network settings.
-    private func scan() {
-        guard !scanning else { return }
-        scanning = true
-        DispatchQueue.global(qos: .utility).async {
-            let result = WifiScan.nearby()
-            DispatchQueue.main.async { networks = result; scanning = false }
+    private func setPower(_ on: Bool) {
+        switchingPower = true
+        powerError = nil
+        Task {
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    guard let iface = CWWiFiClient.shared().interface() else { throw CocoaError(.featureUnsupported) }
+                    try iface.setPower(on)
+                }.value
+            } catch { powerError = "Couldn’t turn Wi-Fi \(on ? "on" : "off"). \(error.localizedDescription)" }
+            system.refreshNetwork()
+            switchingPower = false
         }
     }
 
     @ViewBuilder private var networkList: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if networks.isEmpty {
-                Text(scanning ? "Scanning…" : needsLocation ? "Allow location to list networks" : "No networks found")
+        VStack(alignment: .leading, spacing: 4) {
+            if scan.scanning {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text(scan.rows.isEmpty ? "Finding networks…" : "Updating nearby networks…")
+                }.font(.caption).foregroundStyle(.secondary)
+            } else if scan.failed {
+                Text(scan.rows.isEmpty ? "Couldn’t scan. Try Refresh." : "Couldn’t refresh. Showing previous results.")
                     .font(.caption).foregroundStyle(.secondary)
+            } else if scan.rows.isEmpty && model.locationAllowed {
+                Text("No nearby networks found.").font(.caption).foregroundStyle(.secondary)
             }
-            ForEach(networks) { net in
+            if !model.locationAllowed && scan.rows.isEmpty {
+                Button("Allow location to show network names") { model.requestLocation() }
+                    .buttonStyle(.borderless).font(.caption)
+            }
+            ForEach(scan.rows.prefix(showAll ? scan.rows.count : 6)) { net in
                 Button { SystemPane.open(SystemPane.wifi) } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "wifi", variableValue: Double(net.bars) / 4).frame(width: 16)
                         Text(net.ssid).lineLimit(1)
                         Spacer(minLength: 4)
                         if net.secured { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.secondary) }
-                        if net.isCurrent { Image(systemName: "checkmark").font(.caption.bold()) }
+                        if net.ssid == n.ssid { Image(systemName: "checkmark").font(.caption.bold()) }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).font(.caption)
+                .accessibilityLabel(net.ssid + (net.ssid == n.ssid ? ", connected" : "") + (net.secured ? ", secured" : ", open network"))
+                .accessibilityHint("Opens Wi-Fi settings")
                 .help("Open Wi-Fi settings")
             }
-            if scanning && !networks.isEmpty { Text("Scanning…").font(.caption2).foregroundStyle(.secondary) }
+            if scan.rows.count > 6 {
+                MoreButton(expanded: $showAll, more: "Show all \(scan.rows.count) networks", less: "Show fewer networks")
+            }
         }
     }
 
@@ -435,10 +481,6 @@ struct NetworkSection: View {
         if let r = n.router { rows.append(("Router", r)) }
         return rows
     }
-}
-
-enum CWWiFiClientShared {
-    static func setPower(_ on: Bool) throws { try CWWiFiClient.shared().interface()?.setPower(on) }
 }
 
 // MARK: Bluetooth

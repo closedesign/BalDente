@@ -153,7 +153,7 @@ enum SettingsIndex {
             i("Battery Health Advisor", "Cycle budget and care tips for your Mac model, from Apple's published figures.", ["health", "lifespan", "cycles", "tips", "storage", "heat", "model", "macbook"], .history),
             i("Export history", "Save the daily battery log as a CSV file.", ["csv", "download", "save", "backup"], .history),
             i("Reset history", "Delete the log and start fresh, for example after a battery replacement.", ["clear", "delete", "new battery", "baseline"], .history),
-            i("Battery History", "Health and cycle count over time.", ["graph", "chart", "health trend", "cycles", "log", "degradation"], .history),
+            i("Battery History", "Browse daily readings, health and cycle counts by day, week, month, year to date or total.", ["range", "scroll", "graph", "chart", "health trend", "cycles", "log", "degradation"], .history),
             // Menu bar icon -> Icon tab
             i("Show BalDente in", "Menu bar, Dock or both.", ["placement", "dock icon", "menu bar icon", "hide"], .menuBar, menuTab: .icon),
             i("Icon size", "Menu bar render size, 16 to 36 pt.", ["bigger", "smaller", "scale"], .menuBar, menuTab: .icon),
@@ -199,6 +199,7 @@ enum SettingsIndex {
             i("Natural scrolling", "Scrolling up always raises volume.", ["direction", "inverted"], .menuBar, menuTab: .audio),
             // Status panel
             i("Displayed Items", "Choose and reorder the panel's sections.", ["sections", "order", "drag", "microphone", "input source", "vpn", "hide"], .menuBar, menuTab: .panel),
+            i("Show status panel", "Open the panel for nearby Wi-Fi networks, devices and charging controls.", ["wifi", "scan", "wireless", "available networks", "refresh"], .menuBar, menuTab: .panel),
             i("Global shortcut", "Open the status panel from any app.", ["hotkey", "keyboard", "key combination"], .menuBar, menuTab: .panel),
             // Appearance
             i("Background", "Follow the active zone, pick a preset or choose your own colors.", ["theme", "colors", "aurora", "preset", "custom", "gradient"], .settings, settingsTab: .appearance),
@@ -227,6 +228,8 @@ enum SettingsIndex {
             i("About BalDente", "Version, credits and licenses.", ["version", "credits", "license", "status trio"], .settings, settingsTab: .about),
         ]
     }()
+
+    static let search = SettingsSearch(all)
 
     static let all: [SettingsItem] = {
         #if DEBUG

@@ -37,6 +37,7 @@ final class CalendarReady: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             let granted = (try? await store.requestFullAccessToEvents()) ?? false
+            guard enabled else { return }
             guard granted else { denied = true; enabled = false; return }
             denied = false
             if observer == nil {
@@ -71,14 +72,16 @@ final class CalendarReady: ObservableObject {
                 !e.isAllDay && e.status != .canceled && e.calendar.type != .birthday
                     && !(e.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } ?? false)
             }
-        let rows = ReadyPlan.upcoming(starts: events.map(\.startDate), now: now, bufferMinutes: buffer)
-        let target = ReadyPlan.pick(starts: events.map(\.startDate), now: now, bufferMinutes: buffer)
-        upcoming = rows.compactMap { r in
-            guard let e = events.first(where: { $0.startDate == r.start }) else { return nil }
-            return Upcoming(id: "\(e.eventIdentifier ?? e.title ?? "")\(r.start.timeIntervalSince1970)", title: e.title ?? "Event", start: r.start,
-                            calendar: e.calendar.title, chargeable: r.chargeable, isTarget: r.start == target)
+        let starts: [Date] = events.map(\.startDate)
+        let plan = ReadyPlan.selection(starts: starts, now: now, bufferMinutes: buffer)
+        upcoming = plan.rows.map { index in
+            let e = events[index]
+            return Upcoming(id: "\(e.calendar.calendarIdentifier)/\(e.calendarItemIdentifier)/\(e.startDate.timeIntervalSince1970)",
+                            title: e.title ?? "Event", start: e.startDate, calendar: e.calendar.title,
+                            chargeable: plan.target.map { e.startDate >= events[$0].startDate } ?? false,
+                            isTarget: index == plan.target)
         }
-        guard let start = target, let event = events.first(where: { $0.startDate == start }) else {
+        guard let target = plan.target else {
             next = nil
             // The helper's slot repeats weekly, so clear ours once its event has passed.
             if lastSpec != nil {
@@ -86,6 +89,8 @@ final class CalendarReady: ObservableObject {
             }
             return
         }
+        let event = events[target]
+        let start: Date = event.startDate
         next = (event.title ?? "Event", start)
         let spec = ReadyPlan.spec(eventStart: start, bufferMinutes: buffer)
         // Only remember a spec the helper actually received; otherwise a helper that was offline would never get it.

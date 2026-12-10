@@ -55,7 +55,11 @@ struct UpdatesSection: View {
             ForEach(model.backups) { b in
                 HStack {
                     VStack(alignment: .leading) {
-                        Text(b.version == "before-restore" ? "Before a restore" : "From version \(b.version)")
+                        switch b.version {
+                        case "before-restore": Text("Before a restore")
+                        case "before-import": Text("Before an import")
+                        default: Text("From version \(b.version)")
+                        }
                         Text(b.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()

@@ -2,7 +2,7 @@ import Foundation
 import IOKit
 
 /// Read-only battery facts from the IORegistry; no root needed.
-public struct BatteryInfo {
+public struct BatteryInfo: Equatable {
     public var cycles = 0
     public var healthPercent: Int?
     public var designMAh: Int?

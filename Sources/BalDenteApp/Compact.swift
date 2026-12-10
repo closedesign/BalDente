@@ -33,10 +33,11 @@ struct CompactView: View {
                     }
                 }
                 HStack {
-                    Button(model.topUp ? "Cancel Top Up" : "Top Up to 100%") { model.toggleTopUp() }
+                    Button(model.topUpTitle) { model.toggleTopUp() }
                         .buttonStyle(.borderedProminent)
                     if model.task != nil { Button("Cancel Task") { model.cmd("cancel") } }
                 }
+                if let limit = model.topUpLimit { TopUpLimitNotice(limit: limit) }
             }
             if let hint = model.holdHintText {
                 Section {

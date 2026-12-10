@@ -5,40 +5,58 @@ import SwiftUI
 /// Battery health and cycle count over time, from the once-a-day log. The file is read only while this page is open.
 struct HistoryPage: View {
     @ObservedObject var model: Model
+    @State private var report = HealthHistory.Report(points: [], calibrationDates: [])
     @State private var points: [HistoryPoint] = []
+    @State private var scale = HistoryScale.total
     @State private var loaded = false
+    @State private var revision = 0
+    @State private var reloadID = 0
     @State private var confirmReset = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-          MasonryLayout(minColumn: 460) {
-            if !loaded { ProgressView().controlSize(.small) } else { advisor }
-            if loaded { zoneWear; onBatteryCard }
             if loaded {
-                if points.count < 2 {
-                SettingsGroup("Battery History") {
-                    Text(points.isEmpty ? "No history yet." : "One day recorded so far.")
-                    Text("BalDente adds one row a day while it runs. Check back in a few days to see health and cycles trend.")
-                        .font(.callout).foregroundStyle(.secondary)
+                if points.isEmpty && report.calibrations.isEmpty {
+                    SettingsGroup("Battery History") {
+                        Text("No history yet. BalDente records battery health and cycles once a day while it runs.")
+                    }
+                } else {
+                    Picker("History range", selection: $scale) {
+                        ForEach(HistoryScale.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .accessibilityLabel("History range")
+                    HistoryBrowser(points: points, calibrations: report.calibrations, scale: scale, revision: revision)
+                        .id(scale)
+                        .settingAnchor("Battery History")
+                }
+                MasonryLayout(minColumn: 460) {
+                    advisor
+                    zoneWear
+                    onBatteryCard
+                    if !points.isEmpty { manage }
                 }
             } else {
-                summary.settingAnchor("Battery History")   // search target once there's data (the empty-state group carries it before)
-                chart("Battery health", "heart.fill", .red, \.health, unit: "%", zero: false, marks: model.calibrationDates)
-                if !model.calibrationDates.isEmpty { calibrations }
-                chart("Cycle count", "arrow.triangle.2.circlepath", .blue, \.cycles, unit: "", zero: false)
+                ProgressView().controlSize(.small)
             }
-            }
-            if loaded && !points.isEmpty { manage }
-          }
             Text("Stored in ~/Library/Application Support/BalDente/daily-log.csv.")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .task { await load() }
+        .task(id: reloadID) { await load() }
+        .onChange(of: model.calibrationDates) { reloadID += 1 }
     }
 
     private func load() async {
-        let csv = await Task.detached { try? String(contentsOf: Model.historyURL, encoding: .utf8) }.value
-        points = HealthHistory.downsample(HealthHistory.parse(csv ?? ""), max: 200)
+        let dates = model.calibrationDates
+        let result = await Task.detached(priority: .userInitiated) {
+            let csv = (try? String(contentsOf: Model.historyURL, encoding: .utf8)) ?? ""
+            let points = HealthHistory.parse(csv)
+            return (points, HealthHistory.Report(points: points, calibrationDates: dates))
+        }.value
+        guard !Task.isCancelled else { return }
+        (points, report) = result
+        revision += 1
         loaded = true
     }
 
@@ -113,7 +131,7 @@ struct HistoryPage: View {
             }
         }
         .confirmationDialog("Delete all battery history?", isPresented: $confirmReset) {
-            Button("Delete History", role: .destructive) { model.resetHistory(); Task { await load() } }
+            Button("Delete History", role: .destructive) { model.resetHistory(); reloadID += 1 }
         } message: { Text("This can't be undone. Export first if you want a copy.") }
     }
 
@@ -121,7 +139,7 @@ struct HistoryPage: View {
     private var advisor: some View {
         let tips = BatteryAdvisor.tips(profile: model.mac, cycles: model.info?.cycles ?? 0, health: model.info?.healthPercent,
                                        tempC: model.info?.tempC, upperLimit: model.target.upper,
-                                       cyclesPerMonth: BatteryAdvisor.cyclesPerMonth(points))
+                                       cyclesPerMonth: report.cyclesPerMonth)
         return VStack(alignment: .leading, spacing: 10) {
             Label("Battery Health Advisor", systemImage: "heart.text.square.fill").font(.system(size: 16, weight: .bold, design: .rounded))
             Text("\(model.mac.productName) · \(model.mac.modelID) · \(model.mac.appleSilicon ? "Apple silicon" : "Intel")")
@@ -147,10 +165,98 @@ struct HistoryPage: View {
         .settingAnchor("Battery Health Advisor")
     }
 
+}
+
+// Each chart page scrolls horizontally as a unit. The surrounding page keeps its native vertical scrolling.
+private struct HistoryBrowser: View {
+    let points: [HistoryPoint]
+    let calibrations: [CalibrationEntry]
+    let scale: HistoryScale
+    let revision: Int
+    @State private var periods: [HistoryPeriod] = []
+    @State private var position: Date?
+    @State private var showReadings = false
+
+    private var currentIndex: Int? {
+        periods.firstIndex { $0.start == position } ?? periods.indices.last
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let index = currentIndex {
+                let period = periods[index]
+                HStack {
+                    Button { position = periods[index - 1].start } label: { Image(systemName: "chevron.left") }
+                        .accessibilityLabel("Previous period").disabled(index == 0)
+                    Text(label(period)).font(.headline).frame(maxWidth: .infinity)
+                    Button { position = periods[index + 1].start } label: { Image(systemName: "chevron.right") }
+                        .accessibilityLabel("Next period").disabled(index == periods.count - 1)
+                }
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 0) {
+                        ForEach(periods, id: \.start) { window in
+                            HistoryPlots(period: window)
+                                .padding(.horizontal, 2)
+                                .containerRelativeFrame(.horizontal)
+                        }
+                    }.scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.paging)
+                .defaultScrollAnchor(.trailing)
+                .scrollPosition(id: $position, anchor: .center)
+                .frame(height: 488)
+
+                HistoryDetails(period: period, showReadings: $showReadings)
+            }
+        }
+        .task(id: revision) { await regroup() }
+    }
+
+    private func regroup() async {
+        let windows = await Task.detached { [points, calibrations, scale] in
+            scale.periods(points: points, calibrations: calibrations)
+        }.value
+        guard !Task.isCancelled else { return }
+        periods = windows
+        if !windows.contains(where: { $0.start == position }) { position = windows.last?.start }
+    }
+
+    private func label(_ period: HistoryPeriod) -> String {
+        let end = Calendar.current.date(byAdding: .day, value: -1, to: period.end) ?? period.start
+        if end <= period.start { return period.start.formatted(date: .abbreviated, time: .omitted) }
+        return (period.start..<end).formatted(.interval.year().month(.abbreviated).day())
+    }
+}
+
+private struct HistoryDetails: View {
+    let period: HistoryPeriod
+    @Binding var showReadings: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            summary
+            if !period.calibrations.isEmpty { calibrations }
+            DisclosureGroup("Daily readings (\(period.points.count))", isExpanded: $showReadings) {
+                ScrollView {
+                    LazyVStack(spacing: 6) {
+                        ForEach(period.points.reversed(), id: \.date) { point in
+                            HStack {
+                                Text(point.date.formatted(date: .abbreviated, time: .omitted))
+                                Spacer()
+                                Text(point.battery.map { "\($0)% charge" } ?? "Charge –")
+                                Text(point.health.map { "\($0)% health" } ?? "Health –")
+                                Text(point.cycles.map { "\($0) cycles" } ?? "Cycles –")
+                            }.font(.callout.monospacedDigit())
+                        }
+                    }
+                }.frame(height: min(180, CGFloat(period.points.count) * 26))
+            }
+        }
+    }
+
     private var summary: some View {
-        let m = HealthHistory.summary(points)
+        let m = HealthHistory.summary(period.points)
         return LazyVGrid(columns: [GridItem(.adaptive(minimum: 115), spacing: 12)], spacing: 12) {
-            tile("Health now", (model.info?.healthPercent ?? m.healthNow).map { "\($0)%" } ?? "–", "heart.fill")
+            tile("Last health", m.healthNow.map { "\($0)%" } ?? "–", "heart.fill")
             tile(m.healthDays.map { "Change in \($0) day\($0 == 1 ? "" : "s")" } ?? "Health change", m.healthDelta.map { String(format: "%+d%%", $0) } ?? "–", "chart.line.downtrend.xyaxis")
             tile("To \(HealthHistory.projectionTarget)% health", m.daysToTarget.map(Self.projection) ?? "–", "calendar.badge.clock")
             tile("Cycles added", m.cyclesAdded.map { "+\($0)" } ?? "–", "arrow.triangle.2.circlepath")
@@ -161,7 +267,7 @@ struct HistoryPage: View {
     private var calibrations: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Calibrations", systemImage: "gauge.with.dots.needle.50percent").font(.system(size: 16, weight: .bold, design: .rounded))
-            ForEach(CalibrationHistory.entries(dates: model.calibrationDates, points: points).prefix(6), id: \.date) { e in
+            ForEach(period.calibrations, id: \.date) { e in
                 HStack {
                     Text(e.date.formatted(date: .abbreviated, time: .omitted)).font(.callout)
                     Spacer()
@@ -198,6 +304,17 @@ struct HistoryPage: View {
         .glassRim(cornerRadius: 20)
     }
 
+}
+
+private struct HistoryPlots: View {
+    let period: HistoryPeriod
+    var body: some View {
+        VStack(spacing: 12) {
+            chart("Battery health", "heart.fill", .red, \.health, unit: "%", marks: period.calibrations.map(\.date))
+            chart("Cycle count", "arrow.triangle.2.circlepath", .blue, \.cycles, unit: "")
+        }
+    }
+
     /// A flat series would otherwise get a 0 to 200 axis and look like nothing; pad the real range instead.
     private func domain(_ v: [Int]) -> ClosedRange<Int> {
         guard let lo = v.min(), let hi = v.max() else { return 0...1 }
@@ -205,23 +322,32 @@ struct HistoryPage: View {
         return (lo - pad)...(hi + pad)
     }
 
-    private func chart(_ title: String, _ icon: String, _ tint: Color, _ value: KeyPath<HistoryPoint, Int?>, unit: String, zero: Bool, marks: [Date] = []) -> some View {
-        let data = points.compactMap { p in p[keyPath: value].map { (p.date, $0) } }
+    private func chart(_ title: String, _ icon: String, _ tint: Color, _ value: KeyPath<HistoryPoint, Int?>, unit: String, marks: [Date] = []) -> some View {
+        let sampled = HealthHistory.downsample(period.points.filter { $0[keyPath: value] != nil }, max: 200)
+        let data = sampled.compactMap { p in p[keyPath: value].map { (p.date, $0) } }
         let yDomain = domain(data.map(\.1))
         return VStack(alignment: .leading, spacing: 8) {
             Label(title, systemImage: icon).font(.system(size: 16, weight: .bold, design: .rounded))
-            if data.count < 2 {
-                Text("Not enough readings yet to chart \(title.lowercased()).")
+            if data.isEmpty {
+                Text("No readings for \(title.lowercased()).")
                     .font(.callout).foregroundStyle(.secondary).frame(height: 170, alignment: .center)
             } else {
-                Chart(data, id: \.0) { d in
-                    LineMark(x: .value("Date", d.0), y: .value(title, d.1)).foregroundStyle(tint).interpolationMethod(.monotone)
-                    AreaMark(x: .value("Date", d.0), yStart: .value("Base", yDomain.lowerBound), yEnd: .value(title, d.1))
-                        .foregroundStyle(tint.opacity(0.15)).interpolationMethod(.monotone)
-                    ForEach(marks.filter { m in data.first.map { m >= $0.0 } ?? false }, id: \.self) { m in
+                Chart {
+                    ForEach(data, id: \.0) { d in
+                        if data.count == 1 {
+                            PointMark(x: .value("Date", d.0), y: .value(title, d.1)).foregroundStyle(tint)
+                                .annotation(position: .trailing) { Text("\(d.1)\(unit)").font(.caption.monospacedDigit()) }
+                        } else {
+                            LineMark(x: .value("Date", d.0), y: .value(title, d.1)).foregroundStyle(tint).interpolationMethod(.monotone)
+                            AreaMark(x: .value("Date", d.0), yStart: .value("Base", yDomain.lowerBound), yEnd: .value(title, d.1))
+                                .foregroundStyle(tint.opacity(0.15)).interpolationMethod(.monotone)
+                        }
+                    }
+                    ForEach(marks, id: \.self) { m in
                         RuleMark(x: .value("Calibrated", m)).foregroundStyle(.purple.opacity(0.7)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
                     }
                 }
+                .chartXScale(domain: period.start...period.end)
                 .chartYScale(domain: yDomain)
                 .frame(height: 170)
                 .clipped()

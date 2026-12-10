@@ -35,7 +35,10 @@ public func scheduleDayMatches(days: [Int], today: Int, daysInMonth: Int) -> Boo
 }
 
 public func dayString(_ d: Date) -> String {
-    let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f.string(from: d)
+    let style = Date.VerbatimFormatStyle(format: "\(year: .padded(4))-\(month: .twoDigits)-\(day: .twoDigits)",
+                                         locale: Locale(identifier: "en_US_POSIX"), timeZone: .current,
+                                         calendar: Calendar(identifier: .gregorian))
+    return d.formatted(style)
 }
 
 /// One "be ready by" moment: a weekday (1 = Sunday ... 7 = Saturday), a time and a target charge level.

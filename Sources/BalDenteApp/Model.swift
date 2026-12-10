@@ -63,6 +63,7 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
     /// Set by Overview's Ready by card so the Schedules page opens the editor straight away (one click, not two).
     @Published var readyByRequested = false
     @Published var query = ""
+    @Published var searchRequested = false
     @Published var focus: String?
     let system = SystemMonitor()
     private(set) var statusController: StatusItemController?
@@ -427,10 +428,10 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
         if panelOpen || NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) }) {
             readMacLimitIfStale(maxAge: 60)
         }
-        info = BatteryInfo.read()
-        helperInstalled = Installer.installed
-        helperOutdated = Installer.outdated
         if ProcessInfo.processInfo.environment["BALDENTE_DEMO"] != nil {
+            info = BatteryInfo.read()
+            helperInstalled = Installer.installed
+            helperOutdated = Installer.outdated
             status = Status(percent: 62, adapterOn: false, state: LimiterState(), backend: "demo", tempC: 33.4)
             target = resolveZone(config, networks: networks, inside: inside); return
         }
@@ -438,8 +439,19 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
         if refreshInFlight { refreshAgain = true; return }
         refreshInFlight = true
         daemonQueue.async { [weak self] in
+            let battery = BatteryInfo.read()
+            let installed = Installer.installed
+            let outdated = Installer.outdated
             let st = DaemonClient.status()
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.apply(st) } }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if self.info != battery { self.info = battery }
+                    if self.helperInstalled != installed { self.helperInstalled = installed }
+                    if self.helperOutdated != outdated { self.helperOutdated = outdated }
+                    self.apply(st)
+                }
+            }
         }
     }
 
@@ -497,8 +509,13 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
     /// Sends a command to the daemon, in order with every other one, then refreshes.
     func cmd(_ line: String) {
         daemonQueue.async { [weak self] in
-            _ = DaemonClient.send(line)
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.refreshStatus() } }
+            let reply = DaemonClient.send(line)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if reply != "ok" { self?.setupError = reply ?? "The helper did not answer." }
+                    self?.refreshStatus()
+                }
+            }
         }
     }
 
@@ -621,7 +638,9 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
 
     /// Deletes the daily log and the health-drop baseline; the next refresh starts a fresh log (e.g. after a battery swap).
     func resetHistory() {
-        try? FileManager.default.removeItem(at: Self.historyURL)
+        do { try FileManager.default.removeItem(at: Self.historyURL) }
+        catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError { }
+        catch { setupError = "Couldn’t reset history: \(error.localizedDescription)"; return }
         let d = UserDefaults.standard
         for k in ["lastLogDay", "healthBaseline", "healthBaselineDate"] { d.removeObject(forKey: k) }
         sideEffects()
@@ -669,7 +688,7 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
         guard FileManager.default.fileExists(atPath: Self.historyURL.path) else { setupError = "There's no history to export yet."; return }
         let p = NSSavePanel(); p.nameFieldStringValue = "BalDente-history.csv"; p.allowedContentTypes = [.commaSeparatedText]
         guard p.runModal() == .OK, let dest = p.url else { return }
-        do { try? FileManager.default.removeItem(at: dest); try FileManager.default.copyItem(at: Self.historyURL, to: dest) }
+        do { try Data(contentsOf: Self.historyURL).write(to: dest, options: .atomic) }
         catch { setupError = "Couldn't export: \(error.localizedDescription)" }
     }
 
@@ -1079,6 +1098,20 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
             taskPaused: task?.pausedAt != nil,
             zoneUpper: target.upper
         )
+    }
+
+    var topUpLimit: Int? {
+        MacChargeLimit.role(upper: 100, macLimit: macLimit) == .blocked ? macLimit : nil
+    }
+
+    var topUpTitle: String {
+        if topUp { return "Cancel Top Up" }
+        return topUpLimit == nil ? "Top Up to 100%" : "Top Up"
+    }
+
+    var topUpMenuTitle: String {
+        guard !topUp, let limit = topUpLimit else { return topUpTitle }
+        return "Top Up (macOS limit: \(limit)%)"
     }
 
     /// Only surface a macOS cap warning while plugged in and aiming higher than macOS allows (not while on battery or discharging).

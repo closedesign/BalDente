@@ -83,3 +83,18 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertEqual(r?.version, "0.8"); XCTAssertNil(r?.dmg)
     }
 }
+
+extension SettingsBackupTests {
+    func testBackupsWithinOneSecondAndLegacyLabels() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = BackupStore(directory: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let now = Date()
+        let first = try XCTUnwrap(store.save(Data([1]), version: "before-import", date: now))
+        let second = try XCTUnwrap(store.save(Data([2]), version: "before-import", date: now))
+        XCTAssertNotEqual(first.url, second.url)
+        XCTAssertEqual(try Data(contentsOf: first.url), Data([1]))
+        try Data([3]).write(to: directory.appendingPathComponent("config-before-restore-20261210-010000.json"))
+        XCTAssertEqual(store.list().map(\.version).sorted(), ["before-import", "before-import", "before-restore"])
+    }
+}

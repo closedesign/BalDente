@@ -28,6 +28,10 @@ project file. Not a git repo yet — if you add one, use `.gitignore` for `.buil
   Mac exposes and whether they're writable as a normal user. Run this first on unfamiliar hardware
   before assuming a backend works.
 
+History summaries use every reading in the visible period. Calibration comparisons use the full log so neighboring dates survive a period boundary. HistoryPeriod groups readings and calibration events in the local calendar. Downsample each chart series only after filtering missing values. Reuse the prepared settings search index across queries.
+
+Wi-Fi scans are user-triggered. NearbyNetworks serializes active scans, publishes the CoreWLAN cache first and reuses successful results for 30 seconds on the same link and permission state.
+
 ## Build / test
 ```bash
 swift build                 # debug build of all targets

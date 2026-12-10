@@ -13,9 +13,21 @@ public enum HealthHistory {
     /// "unknown") counts as unknown, and the result is sorted by date.
     public static func parse(_ csv: String) -> [HistoryPoint] {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = f.timeZone
+        func parseDay(_ text: String) -> Date? {
+            let parts = text.split(separator: "-", omittingEmptySubsequences: false)
+            guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+                  let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]) else {
+                return f.date(from: text) // Accept older formatter-compatible rows.
+            }
+            let components = DateComponents(year: year, month: month, day: day)
+            guard components.isValidDate(in: calendar) else { return nil }
+            return calendar.date(from: components)
+        }
         let rows: [(Int, HistoryPoint)] = csv.split(whereSeparator: \.isNewline).enumerated().compactMap { n, line -> (Int, HistoryPoint)? in
             let c = line.split(separator: ",", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
-            guard c.count >= 4, let d = f.date(from: c[0]) else { return nil }
+            guard c.count >= 4, let d = parseDay(c[0]) else { return nil }
             return (n, HistoryPoint(date: d, health: Int(c[1]).flatMap { (1...150).contains($0) ? $0 : nil },   // a new battery can read a little over 100%
                                     cycles: Int(c[2]).flatMap { $0 >= 0 ? $0 : nil }, battery: Int(c[3]).flatMap { (0...100).contains($0) ? $0 : nil }))
         }
@@ -68,6 +80,24 @@ public enum HealthHistory {
         return s
     }
 
+    public struct Report {
+        public let count: Int
+        public let summary: Summary
+        public let cyclesPerMonth: Double?
+        public let calibrations: [CalibrationEntry]
+        public let healthChart: [HistoryPoint]
+        public let cycleChart: [HistoryPoint]
+
+        public init(points: [HistoryPoint], calibrationDates: [Date], chartLimit: Int = 200) {
+            count = points.count
+            summary = HealthHistory.summary(points)
+            cyclesPerMonth = BatteryAdvisor.cyclesPerMonth(points)
+            calibrations = CalibrationHistory.entries(dates: calibrationDates, points: points)
+            healthChart = HealthHistory.downsample(points.filter { $0.health != nil }, max: chartLimit)
+            cycleChart = HealthHistory.downsample(points.filter { $0.cycles != nil }, max: chartLimit)
+        }
+    }
+
     /// At most `max` points, always keeping the first and last, so years of rows draw as fast as a few weeks.
     public static func downsample(_ pts: [HistoryPoint], max: Int) -> [HistoryPoint] {
         guard max >= 2, pts.count > max else { return pts }
@@ -77,15 +107,24 @@ public enum HealthHistory {
 
 /// Turns a calendar event into a "Ready by" slot.
 public enum ReadyPlan {
+    /// Keep the source index so simultaneous events retain their own titles and calendars.
+    public static func selection(starts: [Date], now: Date, bufferMinutes: Int, margin: Int = 10, limit: Int = 4)
+        -> (rows: [Int], target: Int?) {
+        let threshold = now.addingTimeInterval((Double(bufferMinutes) + Double(margin)) * 60)
+        let ordered = starts.indices.filter { starts[$0] > now }.sorted { starts[$0] < starts[$1] }
+        return (Array(ordered.prefix(max(0, limit))), ordered.first { starts[$0] > threshold })
+    }
+
     /// The first event that still leaves time to charge: its start minus the buffer must be at least `margin` minutes away.
     public static func pick(starts: [Date], now: Date, bufferMinutes: Int, margin: Int = 10) -> Date? {
-        starts.sorted().first { $0.addingTimeInterval(TimeInterval(-bufferMinutes * 60)) > now.addingTimeInterval(TimeInterval(margin * 60)) }
+        selection(starts: starts, now: now, bufferMinutes: bufferMinutes, margin: margin).target.map { starts[$0] }
     }
 
     /// Timed events worth showing, soonest first, each marked with whether there is still time to charge for it.
     public static func upcoming(starts: [Date], now: Date, bufferMinutes: Int, margin: Int = 10, limit: Int = 4) -> [(start: Date, chargeable: Bool)] {
-        starts.filter { $0 > now }.sorted().prefix(limit).map { s in
-            (s, s.addingTimeInterval(TimeInterval(-bufferMinutes * 60)) > now.addingTimeInterval(TimeInterval(margin * 60)))
+        let plan = selection(starts: starts, now: now, bufferMinutes: bufferMinutes, margin: margin, limit: limit)
+        return plan.rows.map { index in
+            (starts[index], plan.target.map { starts[index] >= starts[$0] } ?? false)
         }
     }
 

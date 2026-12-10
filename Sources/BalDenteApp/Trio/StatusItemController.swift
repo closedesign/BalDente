@@ -27,6 +27,7 @@ final class StatusItemController: NSObject {
     private let system: SystemMonitor
     private var item: NSStatusItem?
     private let popover = NSPopover()
+    private var openPanelWhenWindowIsReady = false
     private var timer: Timer?
     private var animationStart = Date()
     private var bag: Set<AnyCancellable> = []
@@ -118,9 +119,12 @@ final class StatusItemController: NSObject {
 
     /// Any real window (the dashboard at launch, Settings) brings back the Dock icon and the app menu.
     @objc private func windowBecameKey(_ n: Notification) {
-        guard let w = n.object as? NSWindow, w.styleMask.contains(.titled), !(w is NSPanel),
-              NSApp.activationPolicy() != .regular else { return }
-        NSApp.setActivationPolicy(.regular)
+        guard let w = n.object as? NSWindow, w.styleMask.contains(.titled), !(w is NSPanel) else { return }
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        if openPanelWhenWindowIsReady {
+            openPanelWhenWindowIsReady = false
+            DispatchQueue.main.async { [weak self] in self?.showPanel() }
+        }
     }
 
     @objc private func themeChanged() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.lastStill = nil; self?.render() } }
@@ -276,10 +280,28 @@ final class StatusItemController: NSObject {
 
     func togglePanel() {
         if popover.isShown { popover.performClose(nil); return }
-        guard let b = item?.button else { WindowOpener.open("main"); return }
+        showPanel()
+    }
+
+    func showPanel() {
+        guard !popover.isShown else { return }
+        let anchor: NSView
+        let rect: NSRect
+        if let button = item?.button, button.window?.isVisible == true {
+            anchor = button
+            rect = button.bounds
+        } else if let window = NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) }),
+                  let content = window.contentView {
+            anchor = content
+            rect = NSRect(x: content.bounds.midX, y: content.isFlipped ? 32 : content.bounds.maxY - 32, width: 1, height: 1)
+        } else {
+            openPanelWhenWindowIsReady = true
+            WindowOpener.open("main")
+            return
+        }
         system.refreshAll(); system.refreshBluetooth()
         NSApp.activate(ignoringOtherApps: true)
-        popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
+        popover.show(relativeTo: rect, of: anchor, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
     }
 
@@ -291,7 +313,7 @@ final class StatusItemController: NSObject {
         m.addItem(.separator())
         let status = NSMenuItem(title: "\(model.headline) · \(model.target.label) \(model.target.upper)%", action: nil, keyEquivalent: ""); status.isEnabled = false
         m.addItem(status)
-        m.addItem(withTitle: model.topUp ? "Cancel Top Up" : "Top Up to 100%", action: #selector(menuTopUp), keyEquivalent: "").target = self
+        m.addItem(withTitle: model.topUpMenuTitle, action: #selector(menuTopUp), keyEquivalent: "").target = self
         let zones = NSMenuItem(title: "Zone", action: nil, keyEquivalent: ""), sub = NSMenu()
         let auto = sub.addItem(withTitle: "Automatic", action: #selector(menuPinZone(_:)), keyEquivalent: ""); auto.target = self
         auto.state = model.config.overrideZone == nil ? .on : .off

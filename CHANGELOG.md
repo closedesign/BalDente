@@ -4,6 +4,22 @@
 BalDente stays on 0.x until: it has had a week of daily use
 without a charging bug, and the helper installs, updates and uninstalls cleanly on a fresh account.
 
+## 0.28 (pre-release)
+- Top Up shows the detected macOS Charge Limit before you start and explains how to get a one-time full charge.
+- Wi-Fi Networks shows cached results while the radio scans. Reopening the list within 30 seconds reuses the last successful scan. Refresh starts a new scan on demand.
+- The panel also lists nearby Wi-Fi while Ethernet is connected. The connected network comes first, six networks are shown initially, and Show all expands the rest.
+- View → Show Status Panel also works with Dock-only placement. View → Find Setting now focuses the search box.
+
+## 0.27 (pre-release)
+- Battery History has five time ranges. Swipe horizontally across the graphs or use the arrows to browse recorded periods. Expand Daily readings to inspect charge, health and cycles for individual dates.
+
+## 0.26 (pre-release)
+- Battery History loads and analyzes the log off the main thread. Health trends, cycle rates and calibration comparisons use every daily reading. Each chart samples its own series.
+- Settings search prepares the catalog once. Battery and helper reads run off the main thread during normal refreshes.
+- Calendar Ready by lists simultaneous events separately and selects one charging target.
+- Settings backups keep separate copies even within the same second and identify copies taken before an import or restore. CSV export replaces its destination atomically.
+- The command-line client returns a failure exit code when the helper rejects a command.
+
 ## 0.25 (pre-release)
 - **Glass buttons that move:** buttons are glass capsules that lift and catch the light under the pointer and squish when pressed. Top Up is one button that morphs into Cancel Top Up.
 - **Fewer, clearer pages:** the sidebar has 7 pages instead of 13. Charging Tools is split into Charging (heat, sailing, macOS limit, Low Power Mode, LED) and Schedules (Ready by, calendar, discharge, calibration, sleep, repeating tasks). Menu Bar Icon and Status Panel are one Menu Bar page with tabs, and Appearance, General and About are tabs of one Settings page. ⌘, opens Settings. The window reopens on the page you left, even from an older version.

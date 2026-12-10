@@ -194,3 +194,18 @@ struct AddTile: View {
         .accessibilityAction { action() }
     }
 }
+
+struct TopUpLimitNotice: View {
+    let limit: Int
+
+    var body: some View {
+        Label {
+            Text("Top Up lifts BalDente’s limit. macOS will still hold near \(limit)%. For 100%, choose “Charge to Full Now” in the macOS battery menu when you reach that limit.")
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "info.circle")
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+}

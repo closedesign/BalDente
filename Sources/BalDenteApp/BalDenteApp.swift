@@ -39,11 +39,16 @@ struct ChargingCommands: Commands {
             Button(model.appearance.compact ? "Switch to Regular Mode" : "Switch to Compact Mode") {
                 model.appearance.compact.toggle()
             }.keyboardShortcut("c", modifiers: [.command, .shift])
-            Button("Find Setting…") { model.appearance.compact = false; model.go(.overview); WindowOpener.open("main") }
+            Button("Show Status Panel") { model.statusController?.showPanel() }
+            Button("Find Setting…") {
+                model.searchRequested = true
+                if model.appearance.compact { model.appearance.compact = false }
+                WindowOpener.open("main")
+            }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
         }
         CommandMenu("Charging") {
-            Button(model.topUp ? "Cancel Top Up" : "Top Up to 100%") { model.toggleTopUp() }
+            Button(model.topUpMenuTitle) { model.toggleTopUp() }
                 .keyboardShortcut("t")
             Button("Start Calibration") { model.cmd("calibrate") }.keyboardShortcut("k").disabled(model.task != nil)
             Button("Cancel Running Task") { model.cmd("cancel") }.keyboardShortcut(".")

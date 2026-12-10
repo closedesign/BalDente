@@ -91,7 +91,7 @@ four dots at the bottom are the volume.
 - **On battery while plugged in:** History shows the hours each day the charger was cut at your limit, so you can see what a limit costs on this Mac.
 - **Drag the ring:** on Overview, drag the markers on the battery ring to set where charging stops (and where it resumes, with Sailing on),
   for whichever zone is active (or "Everywhere else").
-- **Top Up to 100%** for a trip, then back to your zone's limit.
+- **Top Up** temporarily lifts your BalDente limit for a trip. If macOS has a lower Charge Limit, Top Up shows that percentage. To reach 100% for this charge, choose **Charge to Full Now** in the macOS battery menu once the Mac reaches its limit.
 - **Travel mode:** hold 100% for 24 hours, then return to normal.
 - **Charge normally for a while:** from the menu bar panel's clock button, lift the limit for 1, 2, 4 or 24 hours; it ends on its own.
 - **Ready by:** per-day schedule (days, leave time, target charge, optionally only in one zone). Charging is timed to
@@ -140,7 +140,9 @@ four dots at the bottom are the volume.
   or the Help menu), and a **What's New** sheet after each update. Tour steps can do the thing they describe: allow Location,
   add your current Wi-Fi to Home in one click, or open the menu bar panel.
 
-**Status panel** (click the icon, or set a global shortcut)
+**Status panel** (click the icon, choose View → Show Status Panel, or set a global shortcut)
+- Choose **Wi-Fi Networks** to see cached names while a fresh scan runs. Your connected network appears first. Choose **Show all** to expand lists longer than six networks. Reopening within 30 seconds reuses the last successful scan. **Refresh** starts a new one. You can also browse nearby Wi-Fi while using Ethernet.
+- To find the panel from the main window, press **⌘F**, type **wifi scan**, press **Return**, then choose **Open Panel**.
 - Battery, Network, Bluetooth, Volume, plus optional Microphone, Input Source and VPN sections, reorderable and hideable.
 - A compact panel (at most 520 pt tall) that fades at the bottom and shows a "More" button when there's more to scroll; Settings and Quit stay pinned.
 - Zone pins (they fold into one menu when you have many zones), Top Up, and a clock menu to charge normally for a while.
@@ -149,7 +151,7 @@ four dots at the bottom are the volume.
 
 **History and health**
 - Daily log of battery health and cycle count with charts, a **Battery Health Advisor** built from Apple's published figures
-  for your Mac model, and CSV export. Reset the log after a battery replacement.
+  for your Mac model, and CSV export. Choose Day, Week, Month, Year to date or Total and scroll horizontally across recorded periods. Both graphs, the summary, calibration events and expandable daily readings follow the selected period. Charts draw up to 200 readings each. Reset the log after a battery replacement.
 - **Time above 80% per zone:** hours each zone kept the battery above 80% this week. When one zone does it a lot, BalDente suggests
   lowering its limit to 80% (only when you tap).
 
