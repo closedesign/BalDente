@@ -54,7 +54,7 @@ tracking.** The source is here, so you can read exactly what the helper does.
 A **zone** is a charge limit that switches on by itself, based on where you are:
 
 - **By Wi-Fi network:** add your home, school or office networks to a zone and its limit applies the moment you connect.
-- **By saved place:** draw a circle on a map for places with no known Wi-Fi.
+- **By saved place:** pick a spot on a map (search an address or click to drop a pin) and set a radius, for places with no known Wi-Fi.
 - **Each zone has its own limit** (and resume level when Sailing is on), a name, an icon and its own background color.
 - **Out of the box BalDente limits charging to 80%** (it resumes at 75%), so a Mac that lives on its charger
   stops sitting at a full charge. The starter zones are **Home** (80%), **School** (80%), **Travel** (100%), and **Everywhere else** (80%)
@@ -85,7 +85,8 @@ four dots at the bottom are the volume.
 **Charging control**
 - Charge limit applied by a small root helper through the SMC. By default charging resumes one point under the limit; turn on **Sailing** (Charging page, off by default) to use a separate, lower resume level per zone (hysteresis). Pausing charging cuts the charger on current Macs, so a wide band runs the Mac from the battery.
 - **macOS Charge Limit:** macOS can hold 80, 85, 90 or 95% itself and run the Mac from the charger. BalDente reads your setting from
-  System Settings > Battery automatically. macOS holds zones that match its limit, and BalDente holds lower zones. If a zone or top-up needs more, BalDente shows the macOS cap and how to continue.
+  System Settings > Battery automatically and never changes it. macOS holds zones that match its limit, and BalDente holds lower zones. When a zone, Top Up
+  or calibration needs more, the card says which step to pick ("Travel needs 100%. macOS is set to 80%.") with an **Open Battery Settings** button, once per change.
 - **Keep charging while busy:** when the Mac is working hard and the battery has only just reached its limit, the charger stays on for up to 2 more points (on by default, Charging page).
 - **On battery while plugged in:** History shows the hours each day the charger was cut at your limit, so you can see what a limit costs on this Mac.
 - **Drag the ring:** on Overview, drag the markers on the battery ring to set where charging stops (and where it resumes, with Sailing on),
@@ -107,7 +108,7 @@ four dots at the bottom are the volume.
 - **MagSafe LED (experimental):** green at the limit, orange while charging, or pick your own colour for each state, on Macs that expose the LED.
 - **Gauge and Power flow:** the battery's own percentage next to macOS's, and watts from charger and battery to the Mac.
 - **Automation:** `baldente://` links for Shortcuts' "Open URLs" action and `baldente get state|percent|limit|temperature|zone` for
-  "Run Shell Script". No native Shortcuts actions yet.
+  "Run Shell Script" (full list and Shortcuts tips under [Automation](#automation)). General has Copy list and Copy command path buttons. No native Shortcuts actions yet.
 - **Calendar Ready by:** reads your next timed event (Calendar access, event start time only) and gets you full a set time before.
 - **Habit suggestions:** learns when you usually unplug, per weekday, and suggests a Ready by plan ("You usually unplug around 8:10
   on weekdays. Charge to 100% by 8:00?"). It only suggests: nothing changes until you tap Accept. The last 8 weeks of unplug times
@@ -118,7 +119,8 @@ four dots at the bottom are the volume.
   you can drag, click, or type into (↑ ↓ ← →, ⇧ for 5), with presets.
 - **Discharge** to a chosen level with the charger plugged in.
 - **Calibration:** drain to 15%, charge to 100%, rest an hour. Run now, at a chosen time tonight, or repeat on days of the month. Pause and resume it, turn on **Calibrate overnight** (once a month, when you plug in at night), and see how long the drain will take. Shows live progress and how long it has been running, stops by itself if it can't finish within 24 hours, never runs twice in one night, notifies you when it finishes and remembers the last completed date, nudges you after 90 days without one and marks each on the History chart.
-- **Low Power Mode** switch.
+- **Low Power Mode** switch, plus **Save energy on battery** to turn it on whenever the Mac runs from its battery.
+- **Install helper** button on every charging card while the helper isn't running, so greyed-out controls say why.
 
 **Menu bar and Dock icon**
 - One combined icon: battery ring, network glyph and volume dots, in the menu bar, the Dock, or both.
@@ -157,8 +159,10 @@ four dots at the bottom are the volume.
 - **Seven pages, grouped by task:** Overview, Zones, Charging (how the limit is held), Schedules (Ready by, calendar, discharge, calibration, sleep, repeating tasks), Battery History, Menu Bar (icon and status panel tabs) and Settings (Appearance, System, Alerts & Habits, Data & Reset, About).
 - **Search settings** with ⌘F: type a word and jump to (and highlight) the setting, on the right tab.
 - Launch at login, status refresh interval, smart notifications (battery health drops),
-  export and import all your settings, reset icon and panel settings.
-- Command line tool: `baldente status | limit <upper> <lower> | enable | disable`.
+  export and import all your settings, **Copy diagnostics** for bug reports (no Wi-Fi names or places), reset icon and panel settings.
+- The window remembers its size, position and last page; closing it keeps BalDente running in the menu bar.
+- Right-click the menu bar icon for a quick menu: Top Up and pin a zone.
+- Command line tool: `baldente status | get <value> | limit <upper> <lower> | enable | disable`.
 
 **Updates**
 - **Check for updates** button in Settings > About plus an optional daily automatic check (one request to GitHub; it only tells you, never installs).
@@ -196,6 +200,7 @@ Changing the charge limit needs root, so BalDente installs a small helper, `bald
 a local Unix socket, applies the limit through the Mac's SMC, and does nothing else: no network access, no analytics.
 
 - **Location** access is used only to read Wi-Fi names and saved places for zone switching.
+- **macOS Charge Limit** is read with `pmset -g battlimit` (no extra permission); BalDente never changes macOS's own setting (it is gated by a private Apple entitlement), it only opens System Settings > Battery.
 - **Calendar** access is used only for the start time of your next timed event when *Calendar Ready by* is on.
 - **Habit suggestions** record only unplug times and weekdays (and zone exits on battery) in `habits.json`, and Wi-Fi names that
   no zone has in `network-habits.json`, both on your Mac. Nothing is uploaded.
@@ -208,8 +213,35 @@ Battery charging is a hardware-adjacent feature. Read [SECURITY.md](SECURITY.md)
 ```bash
 baldente status            # battery %, adapter, limiter state
 baldente limit 80 75       # hold at 80%, resume at 75%
+baldente enable            # turn limiting back on
 baldente disable           # stop limiting
+baldente get percent       # one bare value: state, percent, limit, temperature or zone
 ```
+
+## Automation
+
+For Shortcuts ("Open URLs" action), scripts and `open` in Terminal. Every link run is logged in **Recent changes**.
+
+| Link | Does |
+|---|---|
+| `baldente://topup` / `topup/off` | Start or cancel Top Up to 100% |
+| `baldente://travel/on` / `travel/off` | Travel mode (hold 100% for 24 h) |
+| `baldente://discharge/60` | Discharge to a level (20 to 90%) |
+| `baldente://calibrate` | Start a calibration (ignored if one is running) |
+| `baldente://lowpower/on` / `lowpower/off` | Low Power Mode |
+| `baldente://automatic` | Un-pin a zone and let Wi-Fi and location decide |
+| `baldente://zone/Home` | Pin an existing zone by name (case-insensitive; spaces as `%20`). Links can't create zones |
+| `baldente://cancel` | Cancel the running task |
+
+### Using it with Shortcuts
+
+- **Run something:** add an **Open URLs** action with one of the links above (for example `baldente://zone/Travel`, or `baldente://topup`
+  from a "When I leave work" automation). Links only do reversible things and are range-checked.
+- **Read something:** add **Run Shell Script** and use the command's full path, because Shortcuts has no `PATH`:
+  `/Applications/BalDente.app/Contents/Resources/baldente get percent`. **General → Settings file and support → Copy command path**
+  copies it for you.
+- Ideas: pin Travel when a Focus turns on, Top Up before a calendar trip, notify when `get state` says `HeatProtect`.
+- There are no native Shortcuts actions yet: App Intents need Xcode's metadata step, which this Swift Package build doesn't run.
 
 ## Compatibility
 

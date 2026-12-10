@@ -141,6 +141,7 @@ struct MainWindow: View {
             }
             .contentShape(.rect(cornerRadius: 11))
         }
+        .help(pg.rawValue)
         .buttonStyle(.plain)
         .onHover { inside in
             let next: SettingsPage? = inside ? pg : (hoveredPage == pg ? nil : hoveredPage)

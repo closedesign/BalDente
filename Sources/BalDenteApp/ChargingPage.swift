@@ -59,6 +59,14 @@ struct ChargingPage: View {
                 }
                 if !model.macLimitKnown {
                     EmptyView()
+                } else if let p = model.macLimitPrompt {
+                    // Says which step to pick; BalDente can't change macOS's setting itself.
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(p.message, systemImage: "exclamationmark.triangle.fill")
+                            .font(.callout.weight(.semibold)).foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(MacLimitPrompt.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                 } else if role == .blocked, let m = model.macLimit {
                     Label(model.macLimitMessage ?? "macOS stops charging at \(m)% while your goal is \(goal)%.",
                           systemImage: "exclamationmark.triangle.fill")
@@ -80,8 +88,11 @@ struct ChargingPage: View {
                          ?? "BalDente reads macOS's built-in 80–95% limit from System Settings › Battery and never changes it. Your \(goal)% goal comes from your active zone, Top Up, Ready by, or Calibration.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                Button { SystemPane.open(SystemPane.battery) } label: { pill("Open Battery Settings", "gearshape") }
-                    .buttonStyle(.liquid)
+                Button { model.openBatterySettings() } label: { pill(MacLimitPrompt.buttonTitle, "gearshape") }
+                    .buttonStyle(model.macLimitPrompt != nil ? .liquidProminent : .liquid)
+                    .tint(model.macLimitPrompt != nil ? .orange : nil)
+                    .help(model.macLimitPrompt.map { "Open System Settings > Battery to set macOS's charge limit to \($0.needed)%" } ?? "Open System Settings > Battery")
+                    .settingAnchor("Open Battery Settings")
             }
             card("Sailing", "sailboat", .teal) {
                 Toggle("Sailing", isOn: Binding(get: { model.sailing }, set: { model.config.sailing = $0 }))

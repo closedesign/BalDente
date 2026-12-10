@@ -405,6 +405,7 @@ struct ZoneEditor: View {
     let zoneID: UUID
     @Environment(\.dismiss) private var dismiss
     @State private var lastKnown: Zone?
+    @State private var pickingPlace = false
 
     private var currentZone: Zone? { model.config.zones.first { $0.id == zoneID } ?? lastKnown }
 
@@ -438,7 +439,7 @@ struct ZoneEditor: View {
                                     .buttonStyle(Theme.icon(z.wrappedValue) == name ? LiquidButtonStyle(prominent: true, shape: .circle) : .liquid(.circle))
                                     .tint(Theme.accent(z.wrappedValue.name))
                                     .accessibilityAddTraits(Theme.icon(z.wrappedValue) == name ? .isSelected : [])
-                                    .accessibilityLabel(name)
+                                    .accessibilityLabel(name).help("Use the \(name) icon")
                                 }
                             }.padding(4)
                         }
@@ -480,7 +481,7 @@ struct ZoneEditor: View {
                     Spacer()
                     Button { z.wrappedValue.networks.removeAll { $0 == n } } label: { Image(systemName: "xmark") }
                         .buttonStyle(.liquid(.circle)).controlSize(.small)
-                        .help("Remove \(n)").accessibilityLabel("Remove \(n)")
+                        .help("Remove this network from the zone").accessibilityLabel("Remove \(n)")
                 }
             }
             if z.wrappedValue.networks.isEmpty { Text("None yet").foregroundStyle(.secondary) }
@@ -500,19 +501,28 @@ struct ZoneEditor: View {
                     Text("\(Int(p.radius)) m").monospacedDigit()
                 }
                 LiquidSlider(value: Binding(get: { z.wrappedValue.place?.radius ?? 150 }, set: { z.wrappedValue.place?.radius = $0 }),
-                             range: 100...1000, step: 50, tint: Theme.accent(z.wrappedValue.name))
+                             range: 100...Place.maxRadius, step: 100, tint: Theme.accent(z.wrappedValue.name))
                 GlassEffectContainer(spacing: 10) {
                     HStack(spacing: 10) {
                         Button("Update to here") { model.captureLocation(for: zoneID) }.buttonStyle(.liquid)
+                        Button("Choose on map…") { pickingPlace = true }.buttonStyle(.liquid)
                         Button("Remove") { z.wrappedValue.place = nil }.buttonStyle(.liquid)
                     }
                 }
             } else {
-                Button("Use my current location") { model.captureLocation(for: zoneID) }.buttonStyle(.liquid)
+                GlassEffectContainer(spacing: 10) {
+                    HStack(spacing: 10) {
+                        Button("Use my current location") { model.captureLocation(for: zoneID) }.buttonStyle(.liquid)
+                        Button("Choose on map…") { pickingPlace = true }.buttonStyle(.liquid)
+                    }
+                }
             }
             if let m = model.captureMessage { Text(m).font(.caption).foregroundStyle(.secondary) }
             Text("Used when no saved Wi-Fi matches. Macs have no GPS chip, so this uses Wi-Fi positioning, good to about 100 m. macOS watches the area itself, so it costs almost no battery.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .sheet(isPresented: $pickingPlace) {
+            PlacePicker(initial: z.wrappedValue.place) { z.wrappedValue.place = $0; model.captureMessage = nil }
         }
     }
 

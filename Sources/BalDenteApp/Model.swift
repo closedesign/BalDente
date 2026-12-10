@@ -1060,13 +1060,15 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
 
     // MARK: macOS charge limit
 
-    private var macLimitBlocked = false
     @Published private(set) var macLimit: Int?
     @Published private(set) var readingMacLimit = false
     private var lastMacLimitRead: Date?
     private var macLimitReadAgain = false
     /// False until the first successful read, so the UI doesn't claim "no limit" before it knows.
     @Published private(set) var macLimitKnown = false
+    private var macLimitPromptKey: String?
+    /// Set while the current charge goal needs a higher macOS step than the one set. Drives the prompt in the Charging page's card.
+    @Published private(set) var macLimitPrompt: MacLimitPrompt?
 
     /// The active Ready by, Top Up, or Calibration task can request a higher charge than the current zone.
     var chargingGoal: Int {
@@ -1124,9 +1126,7 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
                 killer.cancel()
                 let text = String(decoding: data, as: UTF8.self)
                 // Only trust a well-formed battlimit report; anything else is a failed read that keeps the last value.
-                if p.terminationStatus == 0, Self.isBattlimitReport(text) {
-                    result = .some(MacChargeLimit.parse(text))
-                }
+                if p.terminationStatus == 0 { result = MacChargeLimit.read(text) }
             }
             let detected = result
             Task { @MainActor in
@@ -1142,27 +1142,30 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
         }
     }
 
-    /// pmset's report starts with "Battery level limits" and every `{…}` entry carries a `chargeSocLimitSoc`. An empty list means no limit;
-    /// a missing header, unbalanced braces or an entry without a level is not a report, so it must not read as "no limit".
-    nonisolated static func isBattlimitReport(_ text: String) -> Bool {
-        guard text.contains("Battery level limits") else { return false }
-        let opens = text.filter { $0 == "{" }.count, closes = text.filter { $0 == "}" }.count
-        guard opens == closes else { return false }
-        return text.components(separatedBy: "chargeSocLimitSoc").count - 1 == opens
-    }
-
     /// Announce when macOS starts or stops blocking the current charge goal.
     private func remindMacLimit(_ t: Target) {
-        guard let m = macLimit else { macLimitBlocked = false; return }
-        let blocked = MacChargeLimit.role(upper: chargingGoal, macLimit: m) == .blocked
-        guard blocked != macLimitBlocked else { return }
-        macLimitBlocked = blocked
         // Name what wants the higher charge: the task when one is running, else the zone.
         let owner: String
         if let k = task, k.kind == "topup" { owner = "Top Up" }
         else if let k = task, k.kind == "calibrate", k.pausedAt == nil, k.phase == "charge" { owner = "Calibration" }
         else { owner = t.label }
-        announce(.macLimit(blocked: blocked, zone: owner, upper: chargingGoal, macLimit: m))
+        let prompt = MacLimitPrompt.make(zone: owner, upper: chargingGoal, macLimit: macLimit)
+        if macLimitPrompt != prompt { macLimitPrompt = prompt }
+        guard prompt?.key != macLimitPromptKey else { return }   // once per (owner, macOS limit) change, not every refresh
+        let wasBlocked = macLimitPromptKey != nil
+        macLimitPromptKey = prompt?.key
+        if let p = prompt {
+            announce(.macLimit(blocked: true, zone: p.zone, upper: chargingGoal, macLimit: p.macLimit))
+        } else if wasBlocked, let m = macLimit {
+            announce(.macLimit(blocked: false, zone: owner, upper: chargingGoal, macLimit: m))
+        }
+    }
+
+    /// Takes the user to System Settings > Battery. Only opens the pane; BalDente never changes macOS's setting.
+    func openBatterySettings() {
+        for s in MacLimitPrompt.settingsURLs {
+            if let u = URL(string: s), NSWorkspace.shared.open(u) { return }
+        }
     }
 
     // MARK: Time on battery while plugged in
@@ -1273,6 +1276,9 @@ final class Model: NSObject, ObservableObject, CLLocationManagerDelegate, UNUser
         case .lowPower(let on): cmd("lowpower \(on ? "on" : "off")")
         case .automatic: config.overrideZone = nil
         case .cancelTask: cmd("cancel")
+        case .pinZone(let n):
+            // Only an existing zone can be pinned; a link can't invent one.
+            if let z = config.zones.first(where: { $0.name.caseInsensitiveCompare(n) == .orderedSame }) { config.overrideZone = z.name }
         }
     }
 

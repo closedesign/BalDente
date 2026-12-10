@@ -44,6 +44,12 @@ There's no Xcode project — everything goes through `swift build`/`swift test` 
 2. Add a matching `SettingsIndex` entry in `Pages.swift`; its title must equal the row title (or set `anchor:`).
 3. Ranking logic is `BalDenteCore/SettingsSearch.swift` and is unit-tested; keep UI-free logic in Core.
 
+## Keep every doc in sync (every change, no exceptions)
+For each user-visible change, update in the same commit: `README.md` (features, Automation, Zones, defaults), `CHANGELOG.md` + `VERSION`,
+`SettingsIndex` in `Pages.swift` (search entries/subtitles), the tutorial/tour/What's New text (`Tutorial.swift`, `GuidedTour.swift`),
+Battery Health Advisor tips if advice changed, `SECURITY.md`/`CONTRIBUTING.md` if the helper or workflow changed, `PLAN.md`, and this file. Then
+`swift build`, `swift test --scratch-path`, `./install.sh`, and commit with the version in the message.
+
 ## Announcing changes
 - Every limit change goes through `Model.announce(ChangeEvent)`: it always appends to Recent changes and notifies unless that category is muted.
   Add new wording to `ChangeEvent` (Core), not ad-hoc `notify` calls. Habit and zone suggestions only suggest; never apply a schedule or add a network without the user's tap.
@@ -111,7 +117,7 @@ There's no Xcode project — everything goes through `swift build`/`swift test` 
   `Model.fixZoneName` on close. Tiles mark the active zone by `target.zoneID`, not by label.
 - Sailing is opt-in (`Config.sailing`, off by default). With it off the app sends `Target.sending(sailing:)` (resume = limit - 1) to the helper and `Model.target` holds that enforced level; zones keep their saved `lower`. No helper change. Use `ResumeLevel.effective`/`Zone.showing` for any UI that shows a resume level.
 - Pausing = cutting the adapter (`CHIE`); the pass-through keys (`bf*`, `CHTE`, `CH0B/C`) are missing or refused even for root on Mac16,1 / macOS 27.0.1, so the Mac runs from the battery while held. The helper only reports which `ChargeKeys.watched` read OK (`Status.chargeKeys`); the app announces once if that set changes. `LoadGuard` (helper, `loadguard on|off`) and the app-side `BatteryHold` (battery-hold.json) limit and show that cost.
-- macOS's own charge limit (80/85/90/95) is the only real AC pass-through. BalDente reads it from `pmset -g battlimit` (`MacChargeLimit.parse`, `Model.readMacLimit` on events plus the visible-only once-a-minute backstop in Performance rules; `Model.isBattlimitReport` rejects malformed output so it never reads as "no limit"). Read-only: there is no manual override any more. `MacChargeLimit.sending` sends a matching zone to the helper as upper 100 (no cut) while `Model.target` keeps the real limit; `remindMacLimit` only announces. Never write to macOS's setting.
+- macOS's own charge limit (80/85/90/95) is the only real AC pass-through. BalDente reads it from `pmset -g battlimit` (`MacChargeLimit.parse`, `Model.readMacLimit` on events plus the visible-only once-a-minute backstop in Performance rules; `MacChargeLimit.read` rejects malformed output so it never reads as "no limit"). Read-only: there is no manual override any more. `MacChargeLimit.sending` sends a matching zone to the helper as upper 100 (no cut) while `Model.target` keeps the real limit; `remindMacLimit` only announces. Never write to macOS's setting.
 - Labels sent to the helper go through `Target.wire` (Core); `baldented` applies the same function, so app and helper always agree on the label.
 - A throwaway test bundle (even with `BALDENTE_DEMO=1`) reads and writes the real `~/Library/Application Support/BalDente/config.json`; back it up before UI tests that change limits.
 - The Overview ring's markers are draggable (`BatteryRing.onLimitsChange`, math in `BalDenteCore/RingDrag.swift`); it commits once on release via `Model.setTargetLimits`.
@@ -128,7 +134,8 @@ There's no Xcode project — everything goes through `swift build`/`swift test` 
 - Helper decisions that depend on whether the battery is actually charging (stay awake, LED, sleep cut) live in `HelperPolicy` (Core, tested), fed by
   `BatteryInfo.charging` (IOKit `IsCharging`, nil on old data). That's what makes them respect macOS's own limit, which the helper can't see otherwise.
 - Scheduled tasks never set the limit (zones own it and the app re-sends it every refresh). The LED key is only written once the user picks a mode (`lastLED`).
-- `AppIntents` need Xcode's metadata step, which SwiftPM does not run, so Shortcuts works through `baldente://` and the CLI instead.
+- `PlacePicker.swift` is the MapKit sheet behind the zone editor's "Choose on map…" (edits a draft, writes `Zone.place` on Save; search uses MKLocalSearch, no extra permission).
+- `baldente://zone/<name>` pins an existing zone only (`Model.run`); Settings > General has Copy list / Copy command path for Shortcuts. `AppIntents` need Xcode's metadata step, which SwiftPM does not run, so Shortcuts works through `baldente://` and the CLI instead.
 
 ## Battery data
 - Health % = `NominalChargeCapacity / DesignCapacity` (what System Settings shows; `FullChargeCapacity` reads ~2 points lower). Legacy keys are fallbacks only.

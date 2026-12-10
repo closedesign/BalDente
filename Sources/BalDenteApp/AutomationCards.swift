@@ -85,10 +85,10 @@ struct ScheduleCard: View {
                         HStack(spacing: 8) {
                             Button { editing = t } label: { Image(systemName: "pencil") }
                                 .buttonStyle(.liquid(.circle))
-                                .help("Edit task").accessibilityLabel("Edit \(t.summary)")
+                                .help("Edit this task").accessibilityLabel("Edit \(t.summary)")
                             Button { model.cmd("task remove \(t.id)") } label: { Image(systemName: "trash") }
                                 .buttonStyle(.liquid(.circle))
-                                .help("Delete task").accessibilityLabel("Delete \(t.summary)")
+                                .help("Remove this task").accessibilityLabel("Delete \(t.summary)")
                         }
                     }
                 }

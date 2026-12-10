@@ -149,7 +149,7 @@ struct ZoneTile: View {
                 Spacer()
                 Button(action: onEdit) { Image(systemName: "slider.horizontal.3") }
                     .buttonStyle(.liquid(.circle))
-                    .help("Edit \(zone.name)")
+                    .help("Edit \(zone.name) limits")
                     .accessibilityLabel("Edit \(zone.name)")
             }
         }

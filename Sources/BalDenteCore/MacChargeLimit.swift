@@ -49,6 +49,21 @@ public enum MacChargeLimit {
         return zoneUpper
     }
 
+    /// Whether `pmset -g battlimit` output is a real report: it mentions "battery level limits" ("Battery level limits:" with entries,
+    /// or "No battery level limits set"), its braces balance and every `{…}` entry carries a `chargeSocLimitSoc`. Anything else
+    /// (an error, a truncated read) is a failed read, so it must never be taken as "no limit".
+    public static func isReport(_ output: String) -> Bool {
+        guard output.lowercased().contains("battery level limits") else { return false }
+        let opens = output.filter { $0 == "{" }.count, closes = output.filter { $0 == "}" }.count
+        guard opens == closes else { return false }
+        return output.components(separatedBy: "chargeSocLimitSoc").count - 1 == opens
+    }
+
+    /// nil: not a report (keep the last value). `.some(nil)`: macOS has no limit. `.some(n)`: macOS holds n%.
+    public static func read(_ output: String) -> Int?? {
+        isReport(output) ? .some(parse(output)) : nil
+    }
+
     /// The limit macOS reports in `pmset -g battlimit`: the lowest `chargeSocLimitSoc` of the live manual-limit entries that is one
     /// of macOS's steps. Nil when there is no entry (the limit is off, i.e. 100%).
     public static func parse(_ output: String) -> Int? {
@@ -69,4 +84,26 @@ public enum MacChargeLimit {
         }
         return found.min()
     }
+}
+
+/// The "set macOS to N%" prompt. BalDente can't write macOS's limit (it needs a private Apple entitlement), so this only says which step to pick.
+public struct MacLimitPrompt: Equatable {
+    public let zone: String
+    public let needed: Int
+    public let macLimit: Int
+    /// Changes when the zone or macOS's limit does; used to remind once per change instead of on every refresh.
+    public var key: String { "\(zone)|\(macLimit)" }
+
+    /// Nil unless the zone is blocked by macOS's limit (macOS limit unknown or not one of its steps: nil).
+    public static func make(zone: String, upper: Int, macLimit: Int?) -> MacLimitPrompt? {
+        guard let m = macLimit, MacChargeLimit.role(upper: upper, macLimit: m) == .blocked else { return nil }
+        return MacLimitPrompt(zone: zone, needed: MacChargeLimit.neededSetting(for: upper), macLimit: m)
+    }
+
+    /// For example "Travel needs 100%. macOS is set to 80%."
+    public var message: String { "\(ChangeEvent.zoneName(zone)) needs \(needed)%. macOS is set to \(macLimit)%." }
+    public static let detail = "Pick the new step in System Settings > Battery. BalDente can't change it for you."
+    public static let buttonTitle = "Open Battery Settings"
+    /// Tried in order; the last just opens System Settings.
+    public static let settingsURLs = ["x-apple.systempreferences:com.apple.Battery-Settings.extension", "x-apple.systempreferences:"]
 }

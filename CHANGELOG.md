@@ -4,18 +4,36 @@
 BalDente stays on 0.x until: it has had a week of daily use
 without a charging bug, and the helper installs, updates and uninstalls cleanly on a fresh account.
 
-## 0.22 (pre-release)
+## 0.25 (pre-release)
 - **Glass buttons that move:** buttons are glass capsules that lift and catch the light under the pointer and squish when pressed. Top Up is one button that morphs into Cancel Top Up.
 - **Fewer, clearer pages:** the sidebar has 7 pages instead of 13. Charging Tools is split into Charging (heat, sailing, macOS limit, Low Power Mode, LED) and Schedules (Ready by, calendar, discharge, calibration, sleep, repeating tasks). Menu Bar Icon and Status Panel are one Menu Bar page with tabs, and Appearance, General and About are tabs of one Settings page. ⌘, opens Settings. The window reopens on the page you left, even from an older version.
 - **Sidebar fix:** the selected page's highlight slides between rows and no longer covers the page name.
-- **Better use of space:** Charging Tools cards pack by height instead of stretching to match, and Overview's battery stats always fill whole rows.
-- **macOS Charge Limit is read-only:** BalDente shows the limit set in System Settings > Battery, says it can't change it, and links to Battery Settings. The manual step picker is gone.
+- **Better use of space:** Charging and Schedules cards pack by height instead of stretching to match, and Overview's battery stats always fill whole rows.
+- **macOS Charge Limit is read-only:** BalDente shows the limit set in System Settings > Battery and never changes it. The manual step picker is gone; the 0.24 "Set macOS to N%" prompt stays and now also covers Top Up and calibration.
 - **macOS limit changes show up right away:** BalDente re-reads the limit when you leave System Settings, open the menu bar panel or bring its window forward (and once a minute while the window or panel is open), instead of only at launch and wake.
 - **Keyboard and VoiceOver:** the new switches, sliders and tabs work with Tab, Space and the arrow keys, and VoiceOver reads them as standard controls. Narrow windows show the tabs as a menu.
 - **Helper fixes (needs a helper update, one password prompt):** "Stay awake until the limit" lets the Mac sleep once macOS's own limit stops charging, instead of keeping it awake all night. The MagSafe LED turns green when macOS holds the charge. "Stop charging when sleeping" no longer cuts the charger in Travel Mode or for a zone macOS holds.
 - **Ready by warns about macOS's limit:** if the macOS Charge Limit is below a Ready by target, the Leaving card says the Mac will stop short.
 - **Calibration fix:** with a macOS limit set, calibration only aims for 100% during its charge step, not while it drains or rests.
+- **Sturdier macOS limit read:** an error or cut-off `pmset` report keeps the last known limit instead of being read as "no limit", and a stuck `pmset` is stopped after a few seconds.
+- **Fixes from review:** tab pickers send one change when you let go of a drag; the panel's zone buttons light up only for a pinned zone; the "Capped by macOS" headline only shows once charging has stopped; the MagSafe LED isn't green during a too-hot Top Up pause; the sleep hook skips its battery read when "Stop charging when sleeping" is off.
+- **Choose on map** and the saved-place radius use the new glass buttons and slider.
 - **Wi-Fi network list in the menu bar panel:** the Network section has a "Wi-Fi Networks" list of nearby networks (signal bars, lock, checkmark on the current one). It scans only when you open the list, and picking a network opens System Settings > Wi-Fi.
+
+## 0.24 (pre-release)
+- **Choose a saved place on a map:** a zone's Saved place now has **Choose on map…**. Search an address or click the map to drop the pin, set the radius (100 m to 5 km) with the slider and tap Save. No new permission; the search and map tiles use Apple Maps.
+- **"Set macOS to N%" prompt:** when a zone needs more than macOS's charge limit allows (for example Travel at 100% while macOS holds 80%), the Charging page's macOS Charge Limit card says "Travel needs 100%. macOS is set to 80%." with an **Open Battery Settings** button. It is reminded once per zone and macOS-limit change, not every refresh. BalDente still never changes macOS's setting.
+- **Hover text:** icon-only buttons now explain themselves (sidebar pages when the sidebar is icons only, zone edit and remove-network buttons, task edit/remove, icon picker, Compact layout).
+
+## 0.23 (pre-release)
+- **Shortcuts compatibility:** new `baldente://zone/<name>` link pins an existing zone (a link can't create one), so a Shortcut or Focus automation can switch to Travel or Home. General's Automation links row gets a **Copy command path** button for Run Shell Script (Shortcuts has no `PATH`), and the README has a Shortcuts section with examples. Native App Intents still need Xcode's metadata step.
+- **Battery Display page** is now four cards (Battery Display, Charging Effect, Text Beside the Icon, Ring Colors) that flow into two or three columns in wide windows.
+
+## 0.22 (pre-release)
+- **Docs and in-app search brought up to date:** the README now covers the command line `get` command, every `baldente://` link, the quick menu, diagnostics, Save energy on battery and the macOS Charge Limit read.
+- **Search finds more:** Travel time, Cooling down, Leaving soon, Save energy on battery, Catch up, Zone suggestions, Charge normally for a while, Copy diagnostics and Automation links.
+- **Automation links** row in General (Settings file and support) lists the `baldente://` links and `baldente get` values, with a Copy list button.
+- Charging and General page subtitles now mention everything on those pages.
 
 ## 0.21 (pre-release)
 - **macOS Charge Limit is now automatic:** BalDente reads the limit you set in System Settings > Battery (via `pmset -g battlimit`) at launch, when you switch back to the app and after wake, so zones at that level are handed to macOS without any setup. The Charging page picker defaults to "Automatic (follow macOS)"; "Not using" or a fixed step still work, and a step you picked by hand before is kept.
